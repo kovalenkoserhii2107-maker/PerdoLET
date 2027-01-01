@@ -7,7 +7,7 @@ import type { Env } from './db';
  */
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', json: 'application/json',
-  webmanifest: 'application/manifest+json', png: 'image/png', ttf: 'font/ttf', tsv: 'text/tab-separated-values; charset=utf-8',
+  webmanifest: 'application/manifest+json', png: 'image/png', webp: 'image/webp', ttf: 'font/ttf', tsv: 'text/tab-separated-values; charset=utf-8',
 };
 const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 

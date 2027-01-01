@@ -147,12 +147,13 @@ fun VehicleEditScreen(app: App, nav: Nav, data: CarData, id: String?) {
     var name by rememberSaveable { mutableStateOf(old?.name ?: "Outlander PHEV") }
     var year by rememberSaveable { mutableStateOf((old?.year ?: 2018).toString()) }
     var vin by rememberSaveable { mutableStateOf(old?.vin.orEmpty()) }
+    var color by rememberSaveable { mutableStateOf(old?.color?.ifEmpty { null } ?: OUR_COLOR) }
     var ah by rememberSaveable { mutableStateOf(u.number(old?.nominalAh ?: 40.0, 1)) }
     var km by rememberSaveable { mutableStateOf("") }
     val kmBad = km.isNotBlank() && Units.parse(km) == null
     val valid = name.isNotBlank() && year.toIntOrNull() in 2012..2035 && (Units.parse(ah) ?: 0.0) in 10.0..200.0 && !kmBad && (vin.isBlank() || vin.length == 17)
     Form((if (old == null) S.addCar else S.carSection).t(), nav, valid, {
-        val v = (old ?: Vehicle(name)).copy(name = name.trim(), year = year.toInt(), vin = vin, nominalAh = Units.parse(ah)!!)
+        val v = (old ?: Vehicle(name)).copy(name = name.trim(), year = year.toInt(), vin = vin, nominalAh = Units.parse(ah)!!, color = color)
         app.scope.launch {
             if (id != null) app.garage.save(Kind.VEHICLE, v, id)
             else { val new = app.garage.createVehicle(v.copy(odometerKm = Units.parse(km)?.let { u.toKm(it) }, odometerAt = nowMs())); app.settings.update { it.copy(vehicleId = new) } }
@@ -165,6 +166,7 @@ fun VehicleEditScreen(app: App, nav: Nav, data: CarData, id: String?) {
             Field(S.nominal.t(), ah, { ah = it }, number = true); Line()
             Field(S.vin.t(), vin, { vin = cleanVin(it) }, capitals = true, hint = S.optional.t())
         }
+        ColorGroup(color) { color = it }
     }
 }
 

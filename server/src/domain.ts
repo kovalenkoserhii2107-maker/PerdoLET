@@ -2,7 +2,7 @@
 
 export interface Vehicle {
   name: string; vin?: string; make?: string; model?: string; year?: number;
-  odometerKm?: number; odometerAt?: number; nominalAh?: number; isDemo?: boolean;
+  odometerKm?: number; odometerAt?: number; nominalAh?: number; color?: string; isDemo?: boolean;
 }
 export interface Odometer { at: number; km: number; source: string }
 export interface ServiceItem {

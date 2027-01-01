@@ -27,7 +27,7 @@ kotlin {
     sourceSets.wasmJsMain {
         // Screens, logic and car knowledge come from the Android project unchanged.
         kotlin.srcDirs("../shared", "../core/src/main/kotlin", writeVersion)
-        resources.srcDir("../core/src/main/resources")
+        resources.srcDirs("../core/src/main/resources", "../art/res/drawable-nodpi")
         dependencies {
             implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
             implementation("org.jetbrains.compose.material3:material3:1.13.0")

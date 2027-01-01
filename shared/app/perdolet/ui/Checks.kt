@@ -151,7 +151,7 @@ fun CheckResultScreen(app: App, nav: Nav, data: CarData, id: String) {
         if (scan == null) return@Page
         if (scan.kind != CheckKind.CODES && scan.systems.isNotEmpty()) Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 22.dp)) {
             scan.score?.let { Txt(S.scoreOf.t(it), Type.title, p.level(scan.systems.maxOfOrNull { s -> s.level })) ; Spacer(Modifier.padding(top = 8.dp)) }
-            CarDrawing(scan.systems.associate { it.system to it.level })
+            CarPicture(data.vehicle?.value?.color.orEmpty(), levels = scan.systems.associate { it.system to it.level })
         }
         if (scan.kind != CheckKind.CODES && scan.systems.isNotEmpty()) Group(S.systems.t()) {
             Rows(scan.systems.sortedByDescending { it.level }, 52.dp) { s ->

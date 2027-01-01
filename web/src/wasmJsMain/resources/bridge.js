@@ -155,6 +155,7 @@
       ...BINARY.map(async (n) => { texts[n] = await toBase64(await (await load(n)).blob()); }),
     ]),
     now: () => Date.now(),
+    binary: async (name) => toBase64(await (await load(name)).blob()),
     text: (name) => { if (!(name in texts)) throw new Error(`missing ${name}`); return texts[name]; },
     language: () => { for (const l of navigator.languages ?? [navigator.language]) { const t = l.slice(0, 2).toLowerCase(); if (['ru', 'uk', 'en'].includes(t)) return t; } return 'en'; },
     device: () => { const a = navigator.userAgent; return /iPhone/.test(a) ? 'iPhone' : /iPad|Macintosh.*Mobile/.test(a) ? 'iPad' : /Android/.test(a) ? 'Android' : /Mac/.test(a) ? 'Mac' : /Windows/.test(a) ? 'Windows' : 'Browser'; },

@@ -37,6 +37,8 @@ data class Vehicle(
     val odometerKm: Double? = null,
     val odometerAt: Long? = null,
     val nominalAh: Double = 40.0,
+    /** Body colour: white, silver, gray, black, brown or red; empty while nobody has chosen it. */
+    val color: String = "",
     val isDemo: Boolean = false,
 )
 

@@ -54,7 +54,7 @@ fun Overview(app: App, nav: Nav, data: CarData) {
                 if (lastFull == null) S.carUnknownHint.t() else "${S.scoreOf.t(lastFull.value.score ?: 0)}. ${S.checkedOn.t(u.date(lastFull.value.startedAt))}",
                 Type.sub, p.dim, Modifier.padding(top = 3.dp, bottom = 10.dp),
             )
-            CarDrawing(levels, Modifier.padding(vertical = 4.dp)) { nav.push(Screen.SystemView(it)) }
+            CarPicture(data.vehicle?.value?.color.orEmpty(), Modifier.padding(vertical = 4.dp), levels) { nav.push(Screen.SystemView(it)) }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Txt(S.tapPart.t(), Type.note, p.dim, Modifier.weight(1f))
             }

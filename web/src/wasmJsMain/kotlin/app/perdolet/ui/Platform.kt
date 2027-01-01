@@ -17,6 +17,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
 import app.perdolet.App
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import app.perdolet.text
 import app.perdolet.Bridge
 import app.perdolet.core.DriveKind
 import app.perdolet.data.Lang
@@ -59,6 +62,13 @@ private object Back {
 
 private val logo by lazy { BitmapPainter(Base64.decode(Bridge.text("icons/icon-192.png")).decodeToImageBitmap()) }
 @Composable fun logoPainter(): Painter = logo
+
+private val cars = mutableStateMapOf<String, Painter>()
+/** Null for the moment it takes to read the picture. */
+@Composable fun carPainter(color: String): Painter? {
+    LaunchedEffect(color) { if (color !in cars) runCatching { cars[color] = BitmapPainter(Base64.decode(Bridge.binary("car_$color.webp").text()).decodeToImageBitmap()) } }
+    return cars[color]
+}
 @Composable fun KeepAwake() = DisposableEffect(Unit) { Bridge.awake(true); onDispose { Bridge.awake(false) } }
 
 /** The strip under the Home indicator on iPhone. The top is handled by start.css. */

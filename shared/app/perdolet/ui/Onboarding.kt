@@ -43,6 +43,7 @@ fun Onboarding(app: App, onLanguage: (Lang) -> Unit, startStep: Int = 0) {
     var year by rememberSaveable { mutableStateOf("2018") }
     var vin by rememberSaveable { mutableStateOf("") }
     var km by rememberSaveable { mutableStateOf("") }
+    var color by rememberSaveable { mutableStateOf(OUR_COLOR) }
     val ago = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     val at = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     var open by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -68,7 +69,7 @@ fun Onboarding(app: App, onLanguage: (Lang) -> Unit, startStep: Int = 0) {
         app.scope.launch {
             val now = nowMs()
             if (app.settings.now.joined) refresh()
-            val id = sharedCar() ?: app.garage.createVehicle(Vehicle(name.trim().ifEmpty { "Outlander PHEV" }, vin.takeIf { it.length == 17 }.orEmpty(), year = year.toIntOrNull() ?: 2018, odometerKm = fine, odometerAt = now))
+            val id = sharedCar() ?: app.garage.createVehicle(Vehicle(name.trim().ifEmpty { "Outlander PHEV" }, vin.takeIf { it.length == 17 }.orEmpty(), year = year.toIntOrNull() ?: 2018, odometerKm = fine, odometerAt = now, color = color))
             val records = open.mapNotNull { k ->
                 val months = Units.parse(ago[k].orEmpty()); val atKm = Units.parse(at[k].orEmpty())?.let { u.toKm(it) }
                 if (months == null && atKm == null) null
@@ -112,6 +113,7 @@ fun Onboarding(app: App, onLanguage: (Lang) -> Unit, startStep: Int = 0) {
                 Field(S.carName.t(), name, { name = it }); Line(); Field(S.year.t(), year, { year = it.filter(Char::isDigit).take(4) }, whole = true); Line()
                 Field(S.vin.t(), vin, { vin = cleanVin(it) }, capitals = true, hint = S.optional.t())
             }
+            ColorGroup(color) { color = it }
             Actions { MainButton((if (km.isBlank()) S.skip else S.next).t(), enabled = !bad) { step = 3 } }
         }
         3 -> Page(S.lastServices.t(), { step = 2 }, subtitle = S.lastServicesNote.t()) {

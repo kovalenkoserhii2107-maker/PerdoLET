@@ -10,6 +10,7 @@ external object Bridge {
     val ready: Promise<JsAny?>
     fun now(): Double
     fun text(name: String): String
+    fun binary(name: String): Promise<JsString>
     fun language(): String
     fun device(): String
     fun get(key: String): String?

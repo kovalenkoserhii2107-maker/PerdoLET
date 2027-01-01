@@ -74,6 +74,8 @@ object S {
     val levelOk = T("В норме", "У нормі", "Normal")
     val levelWatch = T("Стоит проверить", "Варто перевірити", "Worth checking")
     val levelBad = T("Требует ремонта", "Потребує ремонту", "Needs repair")
+    val bodyColor = T("Цвет кузова", "Колір кузова", "Body colour")
+    val bodyColorNote = T("Код краски есть на заводской табличке под капотом.", "Код фарби є на заводській табличці під капотом.", "The paint code is on the plate under the bonnet.")
     val tapPart = T("Нажмите на узел, чтобы увидеть подробности", "Натисніть на вузол, щоб побачити подробиці", "Tap a part for details")
 
     // Checks

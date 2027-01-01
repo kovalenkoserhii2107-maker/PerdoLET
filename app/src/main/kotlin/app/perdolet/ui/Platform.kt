@@ -70,6 +70,9 @@ class LocalFormat private constructor(tag: String) {
 
 @Composable fun BackHandler(enabled: Boolean = true, onBack: () -> Unit) = androidx.activity.compose.BackHandler(enabled, onBack)
 @Composable fun logoPainter(): Painter = painterResource(R.drawable.logo)
+@Composable fun carPainter(color: String): Painter? = painterResource(
+    when (color) { "silver" -> R.drawable.car_silver; "gray" -> R.drawable.car_gray; "black" -> R.drawable.car_black; "brown" -> R.drawable.car_brown; "red" -> R.drawable.car_red; else -> R.drawable.car_white },
+)
 @Composable fun KeepAwake() { val v = LocalView.current; DisposableEffect(v) { v.keepScreenOn = true; onDispose { v.keepScreenOn = false } } }
 
 /** Room for the system buttons below the tabs. */

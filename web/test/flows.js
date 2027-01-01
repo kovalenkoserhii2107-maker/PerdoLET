@@ -11,7 +11,10 @@ async function open(browser, before) {
   const see = async (t) => { const l = p.getByText(t, { exact: true }).or(p.getByLabel(t, { exact: true })); await l.first().waitFor({ state: 'attached', timeout: 10_000 }); return l; };
   const tap = async (t, n = 0) => {
     const l = await see(t); await p.waitForTimeout(400); // the mirror follows the picture with a small delay
-    const r = await l.nth(n).boundingBox();
+    let r = await l.nth(n).boundingBox();
+    if (r.y + r.height > 760 && r.y < 2000 && !(await p.getByText('Обзор', { exact: true }).count())) { // below the edge: scroll there first
+      await p.mouse.move(196, 400); await p.mouse.wheel(0, r.y - 500); await p.waitForTimeout(700); r = await l.nth(n).boundingBox();
+    }
     await p.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(400);
   };
   const type = async (field, text, n = 0) => { await tap(field, n); await p.keyboard.type(text, { delay: 20 }); };
@@ -20,7 +23,7 @@ async function open(browser, before) {
 
 async function firstStart(b) {
   const { context, p, ready, see, tap, type } = await open(b);
-  await tap('Продолжить без облака'); await type('Пробег сейчас, км', '150000'); await tap('Дальше');
+  await tap('Продолжить без облака'); await see('Коричневый кварц'); await type('Пробег сейчас, км', '150000'); await tap('Дальше');
   await tap('Моторное масло'); await type('Месяцев назад', '5'); await type('На пробеге, км', '144000'); await tap('Дальше');
   await tap('Ошибка датчика омывателя'); await tap('Начать'); await see(/Осталось 9.000 км или 7 мес/);
   await tap('Проверить машину'); await see('Проверка идёт через телефон с Android'); await p.goBack();
@@ -30,7 +33,7 @@ async function firstStart(b) {
 
 async function demo(b) {
   const { p, see, tap } = await open(b);
-  await tap('Посмотреть демо'); await tap('Проверить машину'); await see('Найденные коды');
+  await tap('Посмотреть демо'); if (process.env.SHOT) { await p.waitForTimeout(1500); await p.screenshot({ path: process.env.SHOT.replace('.png', '-home.png') }); } await tap('Проверить машину'); await see('Найденные коды');
   // The battery map: bring it into view, tap the weak cell (61: seventh row, first column) and a good one.
   const map = p.getByLabel(/^Отстаёт одна ячейка\./).last(); await map.waitFor({ state: 'attached' });
   await p.mouse.move(196, 500); await p.mouse.wheel(0, (await map.boundingBox()).y - 200); await p.waitForTimeout(1000);
