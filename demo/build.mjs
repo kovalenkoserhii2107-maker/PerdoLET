@@ -15,8 +15,8 @@ const bar = `
 .demo-bar button { min-height: 40px; padding: 4px 12px; border: 0; border-radius: 8px; background: none; color: #c6d1e6; font-weight: 550; }
 .demo-bar button[aria-pressed=true] { background: #fff; color: var(--ink); }
 
-.demo-bar em { font-style: normal; }
-@media (max-width: 480px) { .demo-bar em { display: none; } }
+.demo-bar #tour { margin-left: -12px; color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 400px) { .demo-bar { padding-inline: 10px; font-size: 14px; } .demo-bar button { padding-inline: 8px; } .demo-bar #tour { margin-left: -8px; } }
 @media (max-width: 899px) { #main { padding-top: 18px; } .band { margin-top: -18px; padding-top: 18px; } }`;
 const js = outputFiles[0].text.replaceAll('</script', '<\\/script');
 mkdirSync(`${root}dist`, { recursive: true });
