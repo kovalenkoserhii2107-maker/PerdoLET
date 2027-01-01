@@ -11,10 +11,12 @@ import android.os.PatternMatcher
 import app.perdolet.core.AdapterTimeout
 import app.perdolet.core.ObdTransport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -25,22 +27,49 @@ class TcpTransport(private val socket: Socket) : ObdTransport {
     override suspend fun exchange(command: String, timeoutMs: Long): String = withContext(Dispatchers.IO) {
         val input = socket.getInputStream()
         while (input.available() > 0) input.read() // leftovers of a late reply
-        socket.getOutputStream().apply { write("$command\r".toByteArray(Charsets.US_ASCII)); flush() }
+        write("$command\r")
         val out = StringBuilder()
+        if (!readUntilPrompt(out, timeoutMs)) throw AdapterTimeout(command)
+        out.toString()
+    }
+
+    override suspend fun listen(command: String, ms: Long): String = withContext(Dispatchers.IO) {
+        write("$command\r")
+        val out = StringBuilder()
+        // Any character stops it. Not Enter: if the adapter has stopped by itself, Enter would repeat the command.
+        if (!readUntilPrompt(out, ms)) { write(" "); readUntilPrompt(out, 1500) }
+        out.toString()
+    }
+
+    private fun write(text: String) = socket.getOutputStream().run { write(text.toByteArray(Charsets.US_ASCII)); flush() }
+
+    /** False when the time is up before the '>' prompt. */
+    private fun readUntilPrompt(out: StringBuilder, timeoutMs: Long): Boolean {
+        val input = socket.getInputStream()
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
         while (true) {
             val left = (deadline - System.nanoTime()) / 1_000_000
-            if (left <= 0) throw AdapterTimeout(command)
+            if (left <= 0) return false
             socket.soTimeout = left.toInt().coerceAtLeast(1)
-            val b = try { input.read() } catch (e: SocketTimeoutException) { throw AdapterTimeout(command) }
+            val b = try { input.read() } catch (e: SocketTimeoutException) { return false }
             if (b < 0) throw IOException("Adapter closed the connection")
-            if (b == '>'.code) return@withContext out.toString()
+            if (b == '>'.code) return true
             if (b != 0) out.append(b.toChar())
         }
-        @Suppress("UNREACHABLE_CODE") ""
     }
 
     override fun close() { runCatching { socket.close() } }
+}
+
+/** The adapter serves one program at a time and needs a moment after the previous connection: a refusal is worth a retry. */
+internal suspend fun dial(host: String, port: Int, socket: () -> Socket): Socket? {
+    repeat(3) {
+        val s = socket()
+        try { s.tcpNoDelay = true; s.connect(InetSocketAddress(host, port), 2500); return s }
+        catch (e: ConnectException) { runCatching { s.close() }; delay(700) }
+        catch (e: IOException) { runCatching { s.close() }; return null }
+    }
+    return null
 }
 
 class WifiAdapter(context: Context) : AdapterLink {
@@ -71,10 +100,7 @@ class WifiAdapter(context: Context) : AdapterLink {
     private suspend fun connect(network: Network, host: String, port: Int): Socket? = withContext(Dispatchers.IO) {
         val gateway = connectivity.getLinkProperties(network)?.routes?.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress
         val places = listOfNotNull(host to port, gateway?.takeIf { it != host && it.contains('.') }?.let { it to port }).distinct()
-        places.firstNotNullOfOrNull { (h, p) ->
-            val s = network.socketFactory.createSocket()
-            try { s.tcpNoDelay = true; s.connect(InetSocketAddress(h, p), 2500); s } catch (e: IOException) { runCatching { s.close() }; null }
-        }
+        places.firstNotNullOfOrNull { (h, p) -> dial(h, p) { network.socketFactory.createSocket() } }
     }
 
     /** An adapter's Wi-Fi has no internet. Asking for it explicitly stops Android from dropping it. */

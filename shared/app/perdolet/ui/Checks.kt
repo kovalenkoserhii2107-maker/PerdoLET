@@ -129,6 +129,7 @@ private fun TestResult(r: AdapterTestResult, onDone: () -> Unit) {
     val (title, note, level) = when (r.verdict) {
         AdapterVerdict.GOOD -> Triple(S.testGood, S.testGoodNote, Level.OK); AdapterVerdict.SHORT_ONLY -> Triple(S.testShort, S.testShortNote, Level.BAD)
         AdapterVerdict.POOR -> Triple(S.testPoor, S.testPoorNote, Level.WATCH); AdapterVerdict.NO_CAR -> Triple(S.testNoCar, S.asleepFix, Level.WATCH)
+        AdapterVerdict.NO_BATTERY -> Triple(S.testNoBattery, S.testNoBatteryNote, Level.WATCH)
     }
     Page(title.t()) {
         Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) { LevelIcon(level, 28.dp); Spacer(Modifier.width(14.dp)); Txt(note.t()) }

@@ -2,6 +2,7 @@ package app.perdolet.core
 
 import kotlin.math.roundToLong
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 
@@ -22,6 +23,8 @@ class Diagnostics(
 ) {
     private val readings = LinkedHashMap<String, Reading>()
     private val supported = HashMap<String, Set<Int>>()
+    /** Ranges of standard values for which the car has told us what it supports. */
+    private val listed = HashSet<String>()
     private val sessionAt = HashMap<String, Long>()
     private var cells = emptyList<Double>()
 
@@ -29,7 +32,7 @@ class Diagnostics(
         kind: CheckKind, nominalAh: Double, lastOdometerKm: Double?, onProgress: (CheckProgress) -> Unit = {},
     ): CheckResult {
         val started = clock()
-        elm.log.clear(); readings.clear(); supported.clear(); sessionAt.clear(); cells = emptyList()
+        elm.log.clear(); readings.clear(); supported.clear(); listed.clear(); sessionAt.clear(); cells = emptyList()
         suspend fun step(s: CheckStep, f: Float, detail: String = "") {
             currentCoroutineContext().ensureActive()
             onProgress(CheckProgress(s, f, detail))
@@ -37,8 +40,7 @@ class Diagnostics(
 
         step(CheckStep.CONNECT, 0f)
         elm.socketVoltage()?.let { put("aux_voltage", it, "V") }
-        readSupported("engine")
-        if (supported["engine"].isNullOrEmpty()) throw CarAsleep()
+        wakeUp()
         read("speed"); read("rpm")
         if ((value("speed") ?: 0.0) > 0) throw CarMoving()
         val vin = readVin()
@@ -71,6 +73,8 @@ class Diagnostics(
             if (kind == CheckKind.FULL) listOf("load", "stft", "map", "timing", "iat", "maf", "throttle", "warmups", "baro", "cat").forEach { read(it) }
             step(CheckStep.BODY, 0.74f)
             listOf("odometer", "odometer_awc", "service_in", "tyre_fl", "tyre_fr", "tyre_rl", "tyre_rr").forEach { read(it) }
+            // Some cars keep the tyres in the keyless entry unit.
+            if (TYRES.none { value(it) != null }) listOf("tyre_fl_keyless", "tyre_fr_keyless", "tyre_rl_keyless", "tyre_rr_keyless").forEach { read(it) }
             if (kind == CheckKind.FULL) { read("cabin"); read("dash_fuel") }
         } else {
             read("odometer")
@@ -79,16 +83,20 @@ class Diagnostics(
         readings.remove("odometer_raw"); readings.remove("odometer_awc_raw")
 
         if (kind == CheckKind.FULL) {
+            step(CheckStep.SEARCH, 0.8f)
+            val unknown = candidates()
             elm.replyWindow(100)
             try {
-                val unknown = candidates()
+                var answeredFrom = ""
                 unknown.forEachIndexed { i, ecu ->
+                    if (ecu.tx == answeredFrom) return@forEachIndexed
                     if (i % 8 == 0) step(CheckStep.SEARCH, 0.8f + 0.18f * i / unknown.size)
                     val r = elm.request(ecu.tx, ecu.rx, "3E00", 1200)
                     if (r is ObdReply.Data || r is ObdReply.Refused) {
                         elm.replyWindow(400)
                         val (status, codes) = readCodes(ecu)
                         ecus += status; dtcs += codes
+                        answeredFrom = ecu.rx
                         elm.replyWindow(100)
                     }
                 }
@@ -110,15 +118,24 @@ class Diagnostics(
         return CheckResult(scan, elm.log.map { RawLine(it.at - started, it.tx, it.command, it.reply) }, vin)
     }
 
+    private suspend fun wakeUp() {
+        readSupported("engine")
+        // The first question after plugging in can be lost while the adapter joins the car's network.
+        if (supported["engine"].isNullOrEmpty()) { delay(700); readSupported("engine") }
+        if (supported["engine"].isNullOrEmpty()) throw CarAsleep()
+    }
+
     /** Erases stored codes. Refuses while the car moves or the engine runs. Returns units that confirmed. */
     suspend fun clearCodes(ecuIds: Set<String>): Set<String> {
-        readSupported("engine")
-        if (supported["engine"].isNullOrEmpty()) throw CarAsleep()
+        wakeUp()
         read("speed"); read("rpm")
-        if ((value("speed") ?: 0.0) > 0 || (value("rpm") ?: 0.0) > 0) throw CarMoving()
+        val speed = value("speed") ?: throw IOException("Speed is unknown")
+        val rpm = value("rpm") ?: throw IOException("Engine speed is unknown")
+        if (speed > 0 || rpm > 0) throw CarMoving()
         return profile.ecus.filter { it.id in ecuIds && it.clearable }.filter { ecu ->
             val tries = if (ecu.id in GENERIC) listOf("04") else listOf("14FF00", "14FFFFFF")
-            tries.any { ask(ecu, it, 5000) is ObdReply.Data }
+            tries.any { ask(ecu, it, 5000) is ObdReply.Data } ||
+                ecu.id !in GENERIC && ecu.session == null && ask(ecu, "1092") is ObdReply.Data && tries.any { ask(ecu, it, 5000) is ObdReply.Data }
         }.map { it.id }.toSet()
     }
 
@@ -127,7 +144,7 @@ class Diagnostics(
         if (ecu.id in GENERIC) {
             var alive = false
             val found = listOf("03" to "stored", "07" to "pending", "0A" to "permanent").flatMap { (service, state) ->
-                when (val r = ask(ecu, service)) {
+                when (val r = ask(ecu, service, patient = service == "03")) {
                     is ObdReply.Data -> { alive = true; TroubleCodes.generic(r.bytes, ecu.id, state) }
                     is ObdReply.Refused -> { alive = true; emptyList() }
                     else -> emptyList()
@@ -135,7 +152,7 @@ class Diagnostics(
             }
             return done(alive, found, alive)
         }
-        val first = ask(ecu, "1800FF00")
+        val first = ask(ecu, "1800FF00", patient = true)
         if (first is ObdReply.Data) return done(true, TroubleCodes.kwp(first.bytes, ecu.id))
         if (first !is ObdReply.Refused && first != ObdReply.Incomplete) return done(false, alive = false)
         if (ecu.session == null && ask(ecu, "1092") is ObdReply.Data) {
@@ -145,18 +162,22 @@ class Diagnostics(
         return done(false)
     }
 
-    private suspend fun ask(ecu: Ecu, payload: String, timeoutMs: Long = 2500): ObdReply {
+    private suspend fun ask(ecu: Ecu, payload: String, timeoutMs: Long = 2500, patient: Boolean = false): ObdReply {
         if (ecu.session != null && clock() - (sessionAt[ecu.id] ?: 0) > 2500) {
             elm.request(ecu.tx, ecu.rx, "10${ecu.session}")
         }
-        return elm.request(ecu.tx, ecu.rx, payload, timeoutMs).also { sessionAt[ecu.id] = clock() }
+        return elm.request(ecu.tx, ecu.rx, payload, timeoutMs, patient).also { sessionAt[ecu.id] = clock() }
     }
 
     private suspend fun read(commandId: String) {
         currentCoroutineContext().ensureActive()
         val c = profile.commands.firstOrNull { it.id == commandId } ?: return
-        if (c.request.startsWith("01") && supported[c.ecu]?.contains(c.request.substring(2).toInt(16)) == false) return
-        val bytes = (ask(profile.ecu(c.ecu), c.request) as? ObdReply.Data)?.bytes ?: return
+        // Skip only what the car itself said it does not have; a lost answer is not a "no".
+        if (c.request.startsWith("01")) {
+            val pid = c.request.substring(2).toInt(16)
+            if ("${c.ecu}:${(pid - 1) / 0x20}" in listed && pid !in supported[c.ecu].orEmpty()) return
+        }
+        val bytes = (ask(profile.ecu(c.ecu), c.request, patient = commandId in IMPORTANT) as? ObdReply.Data)?.bytes ?: return
         for (s in c.signals) {
             val values = s.decode(bytes, c.echo)
             if (s.id == "cell") cells = values.map { it.second }.takeIf { it.size == s.repeat }.orEmpty()
@@ -167,10 +188,11 @@ class Diagnostics(
     private suspend fun readSupported(ecuId: String) {
         val found = HashSet<Int>()
         for (base in listOf(0x00, 0x20, 0x40)) {
-            val r = ask(profile.ecu(ecuId), "01" + hex(base)) as? ObdReply.Data ?: break
+            val r = ask(profile.ecu(ecuId), "01" + hex(base), patient = true) as? ObdReply.Data ?: break
             if (r.bytes.size < 6) break
+            listed += "$ecuId:${base / 0x20}"
             for (i in 0 until 32) if ((r.bytes[2 + i / 8] shr (7 - i % 8)) and 1 == 1) found += base + i + 1
-            if (base + 0x20 !in found) break
+            if (base + 0x20 !in found) { for (b in base + 0x20..0x40 step 0x20) listed += "$ecuId:${b / 0x20}"; break }
         }
         supported[ecuId] = found
     }
@@ -183,19 +205,27 @@ class Diagnostics(
     private fun put(id: String, v: Double, unit: String, verified: Boolean = true) { readings[id] = Reading(id, round(v), unit, verified = verified) }
     private fun value(id: String) = readings[id]?.value
 
-    /** Addresses where Mitsubishi puts control units and that the profile does not know. */
-    private fun candidates(): List<Ecu> {
-        val used = profile.ecus.flatMap { listOf(it.tx, it.rx) }.toSet()
+    /**
+     * Addresses where Mitsubishi puts control units and that the profile does not know. Numbers the car uses for its own
+     * messages are left alone: first listen, then ask. If the adapter cannot listen, there is no search.
+     */
+    private suspend fun candidates(): List<Ecu> {
+        val busy = (elm.idsInUse('6') ?: return emptyList()) + (elm.idsInUse('7') ?: return emptyList()) + OWN_MESSAGES
+        val used = profile.ecus.flatMap { listOf(it.tx, it.rx) }.toSet() + busy
         fun hex(v: Int) = v.toString(16).uppercase()
         val comfort = (0x600..0x6F8 step 8).map { Ecu("x${hex(it)}", hex(it), hex(0x500 + (it - 0x600) / 8)) }
         val drive = (0x700..0x7DD).map { Ecu("x${hex(it)}", hex(it), hex(it + 1)) }
         val power = (0x7E1..0x7E7).map { Ecu("x${hex(it)}", hex(it), hex(it + 8)) }
-        return (comfort + drive + power).filter { it.tx !in used }
+        return (comfort + drive + power).filter { it.tx !in used && it.rx !in used }
     }
 
     companion object {
         /** Units that follow the emissions standard and use services 03, 07, 0A and 04. */
         private val GENERIC = setOf("engine", "phev")
+        private val IMPORTANT = setOf("speed", "rpm", "battery", "cells", "odometer")
+        private val TYRES = listOf("tyre_front_left", "tyre_front_right", "tyre_rear_left", "tyre_rear_right")
+        /** Seen as the car's own traffic in recordings of an Outlander PHEV. */
+        private val OWN_MESSAGES = setOf("608", "668", "732", "733", "734", "735", "75A", "75B", "7BC")
         private const val MILE = 1.609344
 
         fun round(v: Double) = (v * 1000).roundToLong() / 1000.0

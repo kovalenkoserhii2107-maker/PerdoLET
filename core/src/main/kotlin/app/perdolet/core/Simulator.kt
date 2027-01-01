@@ -16,6 +16,14 @@ class CarSimulator(
     /** Cheap clones: no flow control commands, or frames lost unless the car slows down. */
     private val noFlowControl: Boolean = false,
     private val losesFrames: Boolean = false,
+    /** Says OK to flow control and then does not do it. */
+    private val liesAboutFlowControl: Boolean = false,
+    /** Cannot send a raw frame either, so long replies are out of reach. */
+    private val noRawFrames: Boolean = false,
+    /** Forgets all settings after this many requests to the car, as on a supply dip. */
+    private val restartsAfter: Int = 0,
+    /** Every so many requests the unit's answer does not come. */
+    private val silentEvery: Int = 0,
     private val clock: () -> Long = ::nowMs,
 ) : ObdTransport {
     val values = HashMap(
@@ -41,6 +49,11 @@ class CarSimulator(
     private var header = "7DF"
     private var filter = ""
     private var gap = 0
+    private var raw = false
+    private var waitingFrames = emptyList<String>()
+    private var asked = 0
+    /** Everything sent to the car: address and request. */
+    val sent = ArrayList<Pair<String, String>>()
     private val noise = Random(7)
     private val cellOffsets = DoubleArray(80) { (noise.nextDouble() - 0.5) * 0.008 }.also { it[60] = -0.019; it[35] = 0.006 }
 
@@ -49,7 +62,8 @@ class CarSimulator(
         val c = command.uppercase().replace(" ", "")
         if (!c.startsWith("AT")) return car(c)
         return when {
-            c == "ATZ" -> "\r\rELM327 v1.5"
+            c == "ATZ" -> { raw = false; "\r\rELM327 v1.5" }
+            c == "ATCAF0" || c == "ATCAF1" -> if (noRawFrames) "?" else { raw = c.last() == '0'; "OK" }
             c == "ATI" -> "ELM327 v1.5"
             c == "ATRV" -> "${((if (asleep) 12.4 else values.getValue("ecu_voltage")) * 10).roundToInt() / 10.0}V"
             c.startsWith("ATFC") && noFlowControl -> "?"
@@ -60,9 +74,20 @@ class CarSimulator(
         }
     }
 
+    override suspend fun listen(command: String, ms: Long): String {
+        if (latencyMs > 0) delay(ms)
+        return if (asleep) "NO DATA" else "6080102030405060708\r7BC0102\r7BC0102\r6F3010203"
+    }
+
     override fun close() = Unit
 
-    private fun car(request: String): String {
+    private fun car(question: String): String {
+        asked++
+        if (asked == restartsAfter) { header = "7DF"; filter = ""; raw = false; return "\r\rELM327 v1.5" }
+        if (raw && question.startsWith("30")) return waitingFrames.joinToString("\r").ifEmpty { "NO DATA" }.also { waitingFrames = emptyList() }
+        val request = if (raw) question.drop(2).take(question.take(2).toInt(16) * 2) else question
+        sent += header to request
+        if (silentEvery > 0 && asked % silentEvery == 0) return "NO DATA"
         val ecus = profile.ecus.filter { it.tx == header && it.rx == filter }
         val ecu = ecus.firstOrNull() ?: return "NO DATA"
         if (asleep) return "NO DATA"
@@ -144,8 +169,9 @@ class CarSimulator(
         fun line(b: List<Int>) = rx + b.joinToString("") { hex(it) }
         if (m.size <= 7) return line(listOf(m.size) + m.toList() + List(7 - m.size) { 0 })
         val first = line(listOf(0x10 or (m.size shr 8), m.size and 0xFF) + m.take(6))
-        if (noFlowControl && !filter.startsWith("7E")) return first
+        val cut = (noFlowControl || liesAboutFlowControl) && !filter.startsWith("7E")
         val rest = m.drop(6).chunked(7).mapIndexed { i, b -> line(listOf(0x20 or ((i + 1) and 0xF)) + b + List(7 - b.size) { 0 }) }
+        if (raw || cut) { if (raw) waitingFrames = rest; return first }
         return (listOf(first) + if (losesFrames && gap == 0) rest.filterIndexed { i, _ -> i != 2 } else rest).joinToString("\r")
     }
 }

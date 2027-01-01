@@ -98,9 +98,62 @@ class CoreTest {
     @Test fun cheapAdapters() {
         val slow = check(CheckKind.QUICK, CarSimulator(profile, losesFrames = true)).scan
         assertEquals("recovers by slowing the car down", 80, slow.cells.size)
-        val none = check(CheckKind.QUICK, CarSimulator(profile, noFlowControl = true)).scan
+        for (sim in listOf(CarSimulator(profile, noFlowControl = true), CarSimulator(profile, liesAboutFlowControl = true))) {
+            val byHand = check(CheckKind.QUICK, sim).scan
+            assertEquals("asks for the rest by hand", 80, byHand.cells.size)
+            assertEquals(listOf("U0141"), byHand.dtcs.map { it.code })
+        }
+        val none = check(CheckKind.QUICK, CarSimulator(profile, noFlowControl = true, noRawFrames = true)).scan
         assertTrue(none.cells.isEmpty() && none.reading("hv_soh") == null && none.adapter.contains("no flow control"))
         assertNotNull(none.reading("coolant"))
+    }
+
+    @Test fun accidentsOnTheWay() {
+        val clean = check(CheckKind.QUICK, CarSimulator(profile)).scan
+        for (sim in listOf(CarSimulator(profile, restartsAfter = 30), CarSimulator(profile, silentEvery = 7), CarSimulator(profile, silentEvery = 2))) {
+            val s = check(CheckKind.QUICK, sim).scan
+            assertEquals(clean.readings.map { it.id }.toSet(), s.readings.map { it.id }.toSet())
+            assertEquals(80, s.cells.size)
+            assertEquals(clean.dtcs, s.dtcs)
+        }
+    }
+
+    /** 608 and 7BC are messages of the car itself: nothing may ever be sent under their numbers. */
+    @Test fun searchKeepsAwayFromLiveMessages() {
+        val sim = CarSimulator(profile)
+        check(CheckKind.FULL, sim)
+        val searched = sim.sent.filter { it.second == "3E00" }.map { it.first }
+        assertTrue(searched.size > 150)
+        assertTrue(searched.none { it in listOf("608", "7BC", "668", "75A") || profile.ecus.any { e -> e.rx == it } })
+    }
+
+    /** What may go out to the car during a check: reading, a session and "I am here", nothing else. */
+    @Test fun checksOnlyRead() {
+        for (k in CheckKind.entries) {
+            val sim = CarSimulator(profile, noFlowControl = k == CheckKind.FULL)
+            check(k, sim)
+            assertEquals(emptySet<String>(), sim.sent.map { it.second.take(2) }.toSet() - setOf("01", "03", "07", "09", "0A", "10", "18", "19", "21", "3E"))
+        }
+    }
+
+    @Test fun lateAnswerIsNotTakenForThisOne() {
+        assertEquals(ObdReply.Silent, Elm327.parse("762 06 61 01 82 83 0F 8B", "762", "2102"))
+        assertEquals(ObdReply.Silent, Elm327.parse("7E8 03 41 0D 00", "7E8", "010C"))
+        assertEquals(ObdReply.Pending, Elm327.parse("7E8 03 7F 21 78", "7E8", "2101"))
+        assertEquals(ObdReply.Incomplete, Elm327.parse("762 10 A2 61 02 0F 8B 0F 8B\rBUFFER FULL", "762", "2102"))
+    }
+
+    /** An adapter that does not confirm the address must not be given the request. */
+    @Test fun nothingIsSentToAnUnconfirmedAddress() = runBlocking {
+        val sim = CarSimulator(profile)
+        val deaf = object : ObdTransport by sim {
+            override suspend fun exchange(command: String, timeoutMs: Long) = if (command == "ATSH7E2") "?" else sim.exchange(command, timeoutMs)
+        }
+        val elm = Elm327(deaf).also { it.initialize() }
+        assertTrue(elm.request("761", "762", "2101") is ObdReply.Data)
+        val before = sim.sent.size
+        assertTrue(elm.request("7E2", "7EA", "04") is ObdReply.Failed)
+        assertEquals(before, sim.sent.size)
     }
 
     @Test fun refusesWhenAsleepOrMoving() {
@@ -168,7 +221,10 @@ class CoreTest {
         fun test(sim: CarSimulator) = runBlocking { AdapterTest(Elm327(sim), profile).run().verdict }
         assertEquals(AdapterVerdict.GOOD, test(CarSimulator(profile)))
         assertEquals(AdapterVerdict.GOOD, test(CarSimulator(profile, losesFrames = true)))
-        assertEquals(AdapterVerdict.SHORT_ONLY, test(CarSimulator(profile, noFlowControl = true)))
+        assertEquals(AdapterVerdict.SHORT_ONLY, test(CarSimulator(profile, noFlowControl = true, noRawFrames = true)))
+        assertEquals(AdapterVerdict.GOOD, test(CarSimulator(profile, noFlowControl = true)))
+        val noBattery = Profile(1, profile.ecus.map { if (it.id == "battery") it.copy(tx = "701", rx = "702") else it }, profile.commands)
+        assertEquals(AdapterVerdict.NO_BATTERY, runBlocking { AdapterTest(Elm327(CarSimulator(profile)), noBattery).run().verdict })
         assertEquals(AdapterVerdict.NO_CAR, test(CarSimulator(profile, asleep = true)))
     }
 
