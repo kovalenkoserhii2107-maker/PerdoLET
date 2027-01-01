@@ -1,0 +1,69 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+}
+
+android {
+    namespace = "app.perdolet"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "app.perdolet"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 1 // major * 10000 + minor * 100 + patch
+        versionName = "0.0.1"
+        buildConfigField("String", "SERVER_URL", "\"https://perdolet.kovalenkoserhii2107.workers.dev\"")
+        androidResources.localeFilters += listOf("ru", "uk", "en")
+    }
+    // The signing key never goes into the repository. Without it a release build is simply unsigned.
+    val keystore = System.getenv("PERDOLET_KEYSTORE")
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("PERDOLET_KEYSTORE_PASSWORD")
+            keyAlias = "perdolet"
+            keyPassword = System.getenv("PERDOLET_KEYSTORE_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    testOptions.unitTests.isIncludeAndroidResources = true
+    packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+}
+kotlin { compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+
+dependencies {
+    implementation(project(":core"))
+    implementation(libs.coroutines.android)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.activity.compose)
+    implementation(libs.core.ktx)
+    implementation(libs.lifecycle.compose)
+    implementation(libs.work.runtime)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.compose.test.junit4)
+    debugImplementation(libs.compose.test.manifest)
+}

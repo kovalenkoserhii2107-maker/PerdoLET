@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "perdolet",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "vars": { "PUBLIC_ORIGIN": "https://perdolet.kovalenkoserhii2107.workers.dev" },
+  "d1_databases": [{ "binding": "DB", "database_name": "perdolet", "database_id": "09305199-0109-43e0-93ab-13ba04c9cc06" }],
+  "kv_namespaces": [
+    { "binding": "OAUTH_KV", "id": "6b283f3292f342e6b13f3080841e273b" },
+    { "binding": "FILES", "id": "c75f15e7c55e4b5ba5d26ada0bec720a" }
+  ]
+}

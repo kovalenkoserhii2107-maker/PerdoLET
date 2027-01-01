@@ -1,0 +1,48 @@
+import { OAuthProvider } from '@cloudflare/workers-oauth-provider';
+import { handleApi } from './api';
+import { handleAuthorize } from './consent';
+import type { Env } from './db';
+import { handleMcp, type McpProps } from './mcp';
+
+const site = {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const path = new URL(req.url).pathname;
+    if (path === '/authorize') return handleAuthorize(req, env);
+    if (path.startsWith('/v1/')) return handleApi(req, env, path);
+    if (path === '/') return new Response('PerdoLET', { headers: { 'Content-Type': 'text/plain' } });
+    return new Response('Not found', { status: 404 });
+  },
+};
+
+const mcp = {
+  fetch: (req: Request, env: Env, ctx: ExecutionContext & { props?: unknown }) => handleMcp(req, env, ctx.props as McpProps),
+};
+
+let provider: OAuthProvider<Env> | undefined;
+
+function getProvider(origin: string): OAuthProvider<Env> {
+  return (provider ??= new OAuthProvider<Env>({
+    apiRoute: '/mcp',
+    apiHandler: mcp,
+    defaultHandler: site,
+    authorizeEndpoint: '/authorize',
+    tokenEndpoint: '/oauth/token',
+    clientRegistrationEndpoint: '/oauth/register',
+    clientIdMetadataDocumentEnabled: true,
+    scopesSupported: ['garage', 'offline_access'],
+    requiredScopes: ['garage'],
+    resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },
+    refreshTokenTTL: 365 * 86_400,
+  }));
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    try {
+      return await getProvider(env.PUBLIC_ORIGIN).fetch(req, env, ctx);
+    } catch (e) {
+      console.error(e instanceof Error ? e.stack : e);
+      return Response.json({ error: 'internal' }, { status: 500 });
+    }
+  },
+} satisfies ExportedHandler<Env>;
