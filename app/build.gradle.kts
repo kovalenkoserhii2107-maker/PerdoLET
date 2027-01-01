@@ -48,6 +48,8 @@ android {
             it.maxParallelForks = 2
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             it.systemProperty("robolectric.dependency.repo.id", "mirror")
+            // Otherwise Gradle would hand back an old result without talking to the server.
+            if (System.getenv("SERVER") != null) { it.outputs.upToDateWhen { false }; it.outputs.cacheIf { false } }
             it.systemProperty("shots", System.getenv("SHOTS") ?: "")
         }
     }
