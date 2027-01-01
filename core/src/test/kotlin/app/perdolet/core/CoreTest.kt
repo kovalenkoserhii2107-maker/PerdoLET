@@ -163,4 +163,17 @@ class CoreTest {
         rec.add(Sample(0.0, mapOf("speed" to 100.0))); rec.add(Sample(600.0, mapOf("speed" to 100.0)))
         assertEquals(0.0, rec.distanceKm, 0.0)
     }
+
+    @Test fun adapterVerdicts() {
+        fun test(sim: CarSimulator) = runBlocking { AdapterTest(Elm327(sim), profile).run().verdict }
+        assertEquals(AdapterVerdict.GOOD, test(CarSimulator(profile)))
+        assertEquals(AdapterVerdict.GOOD, test(CarSimulator(profile, losesFrames = true)))
+        assertEquals(AdapterVerdict.SHORT_ONLY, test(CarSimulator(profile, noFlowControl = true)))
+        assertEquals(AdapterVerdict.NO_CAR, test(CarSimulator(profile, asleep = true)))
+    }
+
+    @Test fun standardCodeTexts() {
+        assertTrue(StandardCodes.describe("P0420")!!.contains("Catalyst"))
+        assertNull(StandardCodes.describe("U0141"))
+    }
 }

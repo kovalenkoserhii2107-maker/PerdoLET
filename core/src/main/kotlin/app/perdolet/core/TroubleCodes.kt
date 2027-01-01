@@ -33,3 +33,13 @@ object TroubleCodes {
     fun merge(all: List<Dtc>): List<Dtc> =
         all.groupBy { it.ecu to it.code }.map { (_, same) -> same.minBy { rank.indexOf(it.state).let { i -> if (i < 0) 9 else i } } }
 }
+
+/** English descriptions of the standard powertrain codes, from fabiovila/OBDIICodes (MIT, © 2023 Fabio). */
+object StandardCodes {
+    private val texts: Map<String, String> by lazy {
+        StandardCodes::class.java.getResourceAsStream("/trouble-codes-en.tsv")!!.bufferedReader().useLines { lines ->
+            lines.filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        }
+    }
+    fun describe(code: String): String? = texts[code.take(5)]
+}

@@ -3,11 +3,13 @@ import { handleApi } from './api';
 import { handleAuthorize } from './consent';
 import type { Env } from './db';
 import { handleMcp, type McpProps } from './mcp';
+import { handleRelease } from './release';
 
 const site = {
   async fetch(req: Request, env: Env): Promise<Response> {
     const path = new URL(req.url).pathname;
     if (path === '/authorize') return handleAuthorize(req, env);
+    if (path === '/v1/app' || path === '/download' || path.startsWith('/download/')) return handleRelease(req, env, path);
     if (path.startsWith('/v1/')) return handleApi(req, env, path);
     if (path === '/') return new Response('PerdoLET', { headers: { 'Content-Type': 'text/plain' } });
     return new Response('Not found', { status: 404 });

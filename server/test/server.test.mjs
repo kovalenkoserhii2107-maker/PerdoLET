@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -160,6 +160,24 @@ test('assistant: connects with a code, reads, adds, and cannot reach other garag
   assert.equal(g.assistants.length, 1); assert.equal(g.devices.length, 2);
   assert.equal((await call('DELETE', `/v1/assistants/${g.assistants[0].id}`, s.a)).status, 200);
   await assert.rejects(tool('get_overview'));
+});
+
+test('updates: the phone sees the newest version and downloads exactly that file', async () => {
+  assert.equal((await call('GET', '/v1/app')).status, 404);
+  assert.match(await (await fetch(`${BASE}/download`)).text(), /nothing to download/);
+  const apk = randomBytes(50_000);
+  const file = join(state, 'a.apk');
+  writeFileSync(file, apk);
+  const meta = { versionCode: 2, versionName: '0.0.2', sha256: sha(apk), size: apk.length, publishedAt: 1, notes: { en: ['<b>New</b>'], ru: ['Новое'] } };
+  wrangler('kv', 'key', 'put', 'app:apk:0.0.2', '--binding', 'FILES', '--path', file);
+  wrangler('kv', 'key', 'put', 'app:latest', JSON.stringify(meta), '--binding', 'FILES');
+  const r = (await call('GET', '/v1/app')).body;
+  assert.equal(r.versionCode, 2); assert.equal(new URL(r.url).origin, BASE);
+  const got = Buffer.from(await (await fetch(r.url)).arrayBuffer());
+  assert.equal(sha(got), r.sha256);
+  const page = await (await fetch(`${BASE}/download`, { headers: { 'Accept-Language': 'en' } })).text();
+  assert.ok(page.includes('0.0.2') && !page.includes('<b>New'));
+  assert.equal((await fetch(`${BASE}/download/PerdoLET-9.9.9.apk`)).status, 404);
 });
 
 test('guessing codes gets locked out', async () => {

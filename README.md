@@ -1,0 +1,42 @@
+# PerdoLET
+
+Android-приложение для Mitsubishi Outlander PHEV 2018: диагностика через адаптер ELM327 Wi-Fi, учёт обслуживания, неисправностей и расходов. Данные хранятся в телефоне и в облаке, к ним можно подключить ассистента по MCP.
+
+An Android app for the 2018 Mitsubishi Outlander PHEV: diagnostics through an ELM327 Wi-Fi adapter, service, faults and expenses. Works offline, syncs through Cloudflare and gives an assistant access over MCP.
+
+| Folder | What is inside |
+| --- | --- |
+| `core/` | Kotlin without Android: adapter protocol, car profile, checks, assessment, maintenance plan, car simulator |
+| `app/` | The Android app (Compose) in Russian, Ukrainian and English |
+| `server/` | Cloudflare Worker: sync, photos, updates, OAuth and MCP |
+| `tools/` | Release and test scripts |
+
+## Build and test
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk
+./gradlew :core:test :app:testDebugUnitTest   # SHOTS=<folder> also saves a picture of every screen
+(cd server && npm ci && npx tsc --noEmit && npm test)
+tools/test-with-server.sh                     # the app against a local copy of the server
+```
+
+## Release
+
+1. Raise `versionName` and `versionCode` (major × 10000 + minor × 100 + patch) in `app/build.gradle.kts`.
+2. Write what changed in `release-notes.json`.
+3. Run `tools/release.sh` with the signing key. Phones offer the new version at the next start.
+
+The signing key is not in this repository. A version signed with another key cannot be installed over the old one.
+
+## What the app does to the car
+
+Checks only send read requests (services 01, 03, 07, 0A, 09, 19, 21, 22). Some control units answer only after a diagnostic session is opened (10), and the full check finds units with a harmless "are you there" request (3E). The one exception is clearing fault codes, which happens only after the button is pressed and confirmed, and only while the car is standing still.
+
+## Sources
+
+- Requests and formulas for the Outlander PHEV: [OBDb](https://github.com/OBDb/Mitsubishi-Outlander-PHEV), CC BY-SA 4.0, changed. `core/src/main/resources/outlander-phev.json` is shared under the same licence.
+- [nisitmatrixsoft/esp32-obd2-phev](https://github.com/nisitmatrixsoft/esp32-obd2-phev): battery management unit replies.
+- [fabiovila/OBDIICodes](https://github.com/fabiovila/OBDIICodes), MIT: descriptions of standard fault codes.
+- [Inter](https://rsms.me/inter/), SIL Open Font License.
+
+Not affiliated with Mitsubishi Motors.

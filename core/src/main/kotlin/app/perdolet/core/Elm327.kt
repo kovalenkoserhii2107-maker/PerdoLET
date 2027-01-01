@@ -58,14 +58,23 @@ class Elm327(private val transport: ObdTransport, private val clock: () -> Long 
 
     suspend fun request(tx: String, rx: String, payload: String, timeoutMs: Long = 2500): ObdReply {
         address(tx, rx)
-        var reply = parse(send(payload, timeoutMs), rx, payload)
+        var reply = parse(ask(payload, timeoutMs), rx, payload)
         if (reply == ObdReply.Incomplete && flowControl && gapMs == 0) {
             // Ask the control unit to pause between frames so a slow adapter can keep up, and stay that way.
             gapMs = 10
             send("ATFCSD30000A")
-            reply = parse(send(payload, timeoutMs + 1500), rx, payload)
+            reply = parse(ask(payload, timeoutMs + 1500), rx, payload)
         }
         return reply
+    }
+
+    /** One stuck reply must not end a whole check: wake the adapter up and treat the unit as silent. */
+    private suspend fun ask(payload: String, timeoutMs: Long): String = try {
+        send(payload, timeoutMs)
+    } catch (e: AdapterTimeout) {
+        send("ATI", 3000)
+        send("ATI", 3000)
+        "NO DATA"
     }
 
     /** How long the adapter waits for a control unit before giving up. */

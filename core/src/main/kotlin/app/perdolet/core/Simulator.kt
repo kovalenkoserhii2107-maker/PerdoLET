@@ -110,9 +110,9 @@ class CarSimulator(
         val loop = t % 300
         val shape = max(0.0, sin(loop / 300 * PI * 6)) * (if (loop > 180) 92.0 else 54.0)
         val speed = if (t < 4) 0.0 else shape
-        val before = values.getValue("speed")
         values["speed"] = speed
-        values["sag"] = ((speed - before) / 6).coerceIn(0.0, 1.0)
+        val rising = if (t < 4) 0.0 else speed - max(0.0, sin((loop - 1) / 300 * PI * 6)) * (if (loop > 180) 92.0 else 54.0)
+        values["sag"] = (rising / 6).coerceIn(0.0, 1.0)
         val engine = speed > 70
         values["rpm"] = if (engine) 1900 + speed * 9 else 0.0
         values["maf"] = if (engine) 14.0 else 0.0

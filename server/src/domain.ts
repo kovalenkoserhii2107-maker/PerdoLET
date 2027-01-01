@@ -25,7 +25,7 @@ export interface Scan {
 export interface Trip { startedAt: number; finishedAt: number; kind: string; [k: string]: unknown }
 export interface TripChunk { tripId: string; index: number; columns: string[]; rows: (number | null)[][] }
 export interface Fault {
-  at: number; code?: string; ecu?: string; title: string; status: string; notes?: string;
+  at: number; code?: string; ecu?: string; title: string; status: string; notes?: string; guide?: string;
   firstSeenAt?: number; lastSeenAt?: number;
 }
 export interface Advice { at: number; title: string; body: string; priority: string; status: string }
