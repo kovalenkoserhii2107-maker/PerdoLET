@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds, signs and publishes the version written in app/build.gradle.kts.
+# Builds, signs and publishes the version written in app/build.gradle.kts, the web version included.
 #   PERDOLET_KEYSTORE=/path/perdolet.jks PERDOLET_KEYSTORE_PASSWORD=... tools/release.sh [--no-publish]
 # Publishing also needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 # Every version must be signed with the same key, otherwise phones refuse the update.
@@ -27,8 +27,11 @@ live=$(curl -s "$site/v1/app" | jq -r '.versionCode // 0')
 meta=$(mktemp); trap 'rm -f "$meta"' EXIT
 jq -n --argjson code "$code" --arg name "$name" --arg sha "$sha" --argjson size "$size" --argjson at "$(date +%s)000" --slurpfile n release-notes.json \
   '{versionCode:$code,versionName:$name,sha256:$sha,size:$size,publishedAt:$at,notes:$n[0]}' >"$meta"
+tools/build-web.sh
 export WRANGLER_SEND_METRICS=false CI=1; root=$PWD; cd server
 # The file goes first: phones must never be offered something that is not there yet.
 npx wrangler kv key put --remote --namespace-id $kv "app:apk:$name" --path "$root/$out"
 npx wrangler kv key put --remote --namespace-id $kv app:latest --path "$meta"
+npx wrangler deploy
+../tools/publish-web.sh --remote
 echo "published $name: $site/download"

@@ -1,13 +1,15 @@
 # PerdoLET
 
-Android-приложение для Mitsubishi Outlander PHEV 2018: диагностика через адаптер ELM327 Wi-Fi, учёт обслуживания, неисправностей и расходов. Данные хранятся в телефоне и в облаке, к ним можно подключить ассистента по MCP.
+Android-приложение для Mitsubishi Outlander PHEV 2018: диагностика через адаптер ELM327 Wi-Fi, учёт обслуживания, неисправностей и расходов. Данные хранятся в телефоне и в облаке, к ним можно подключить ассистента по MCP. Для iPhone и компьютера есть веб-версия с теми же экранами; читать машину она не может.
 
-An Android app for the 2018 Mitsubishi Outlander PHEV: diagnostics through an ELM327 Wi-Fi adapter, service, faults and expenses. Works offline, syncs through Cloudflare and gives an assistant access over MCP.
+An Android app for the 2018 Mitsubishi Outlander PHEV: diagnostics through an ELM327 Wi-Fi adapter, service, faults and expenses. Works offline, syncs through Cloudflare and gives an assistant access over MCP. The web version has the same screens for iPhone and computers, but a browser cannot reach the adapter.
 
 | Folder | What is inside |
 | --- | --- |
 | `core/` | Kotlin without Android: adapter protocol, car profile, checks, assessment, maintenance plan, car simulator |
-| `app/` | The Android app (Compose) in Russian, Ukrainian and English |
+| `shared/` | Screens, texts, sync and storage logic used by both apps, in Russian, Ukrainian and English |
+| `app/` | The Android app: adapter, recording service, database, updates |
+| `web/` | The web app (Compose for the browser): a separate Gradle build that compiles `core/` and `shared/` again |
 | `server/` | Cloudflare Worker: sync, photos, updates, OAuth and MCP |
 | `tools/` | Release and test scripts |
 
@@ -18,13 +20,17 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :core:test :app:testDebugUnitTest   # SHOTS=<folder> also saves a picture of every screen
 (cd server && npm ci && npx tsc --noEmit && npm test)
 tools/test-with-server.sh                     # the app against a local copy of the server
+tools/build-web.sh                            # the web version, into build/web
+tools/test-web.sh                             # presses its buttons in Chromium (needs Playwright)
 ```
 
 ## Release
 
 1. Raise `versionName` and `versionCode` (major × 10000 + minor × 100 + patch) in `app/build.gradle.kts`.
 2. Write what changed in `release-notes.json`.
-3. Run `tools/release.sh` with the signing key. Phones offer the new version at the next start.
+3. Run `tools/release.sh` with the signing key. Phones and the web version offer it at the next start.
+
+To publish only the web version, run `tools/build-web.sh` and `tools/publish-web.sh --remote`. The server alone: `npm run deploy` in `server/`.
 
 The signing key is not in this repository. A version signed with another key cannot be installed over the old one.
 

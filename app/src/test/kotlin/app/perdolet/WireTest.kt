@@ -13,7 +13,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
@@ -55,7 +54,7 @@ class AppWithServer {
         val scope = app.scope
         val settings = app.settings
         val cloud = Cloud(settings, base!!)
-        val sync = Sync(app.db.records(), settings, cloud, app.photos, File(app.filesDir, "p.json"), scope)
+        val sync = Sync(app.db.records(), settings, cloud, app.photos, ProfileStore({ null }, {}), scope)
         val car = app.garage.createVehicle(Vehicle("Моя машина", odometerKm = 150_000.0, odometerAt = 1))
         settings.update { it.copy(vehicleId = car) }
         val sim = Elm327(CarSimulator(Profile.builtIn)).also { it.initialize() }

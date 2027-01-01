@@ -170,3 +170,5 @@ data class Advice(
     val status: String = "new",
     val source: String = "",
 )
+
+fun hex(vararg bytes: Int): String = bytes.joinToString("") { it.toString(16).uppercase().padStart(2, '0') }

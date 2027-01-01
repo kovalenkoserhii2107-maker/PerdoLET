@@ -23,7 +23,7 @@ data class Profile(val version: Int, val ecus: List<Ecu>, val commands: List<Com
         /** 01 live data, 21/22 manufacturer data: none of these changes anything in the car. */
         private val READ_ONLY = listOf("01", "21", "22")
         val builtIn: Profile by lazy {
-            parse(Profile::class.java.getResource("/outlander-phev.json")!!.readText())
+            parse(resourceText("outlander-phev.json"))
         }
     }
 }

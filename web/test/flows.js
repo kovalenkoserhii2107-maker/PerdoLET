@@ -1,0 +1,52 @@
+// Compose draws on a canvas but mirrors every element for screen readers; the test finds buttons there.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+
+async function open(browser) {
+  const context = await browser.newContext({ viewport: { width: 393, height: 852 }, locale: 'ru-UA', timezoneId: 'Europe/Kyiv', hasTouch: true });
+  const p = await context.newPage();
+  p.on('pageerror', (e) => { console.error(e); process.exitCode = 1; });
+  const ready = () => p.waitForSelector('#splash', { state: 'detached', timeout: 30_000 });
+  await p.goto(process.env.SITE); await ready();
+  const see = async (t) => { const l = p.getByText(t, { exact: true }).or(p.getByLabel(t, { exact: true })); await l.first().waitFor({ state: 'attached', timeout: 10_000 }); return l; };
+  const tap = async (t, n = 0) => {
+    const l = await see(t); await p.waitForTimeout(400); // the mirror follows the picture with a small delay
+    const r = await l.nth(n).boundingBox();
+    await p.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(400);
+  };
+  const type = async (field, text, n = 0) => { await tap(field, n); await p.keyboard.type(text, { delay: 20 }); };
+  return { context, p, ready, see, tap, type };
+}
+
+async function firstStart(b) {
+  const { context, p, ready, see, tap, type } = await open(b);
+  await tap('Продолжить без облака'); await type('Пробег сейчас, км', '150000'); await tap('Дальше');
+  await tap('Моторное масло'); await type('Месяцев назад', '5'); await type('На пробеге, км', '144000'); await tap('Дальше');
+  await tap('Ошибка датчика омывателя'); await tap('Начать'); await see(/Осталось 9.000 км или 7 мес/);
+  await tap('Проверить машину'); await see('Проверка идёт через телефон с Android'); await p.goBack();
+  await p.waitForTimeout(800); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(1000);
+  await context.setOffline(true); await p.reload(); await ready(); await see('Ошибка датчика омывателя');
+}
+
+async function demo(b) {
+  const { p, see, tap } = await open(b);
+  await tap('Посмотреть демо'); await tap('Проверить машину'); await see('Найденные коды');
+  await p.goBack(); await see('Проверить машину');
+}
+
+async function twoPhones(b) {
+  const first = await open(b), second = await open(b);
+  const join = async (x, code) => { await x.tap('У меня есть код'); await x.type('Код из 8 знаков', code, 1); await x.tap('Подключить'); };
+  await join(first, 'ABCD2345'); await first.type('Пробег сейчас, км', '150000'); await first.tap('Дальше'); await first.tap('Пропустить'); await first.tap('Начать');
+  await first.tap('Сервис'); await first.tap('Расходы'); await first.tap('Добавить расход', 1); await first.type('Сумма', '1234,5'); await first.tap('Сохранить');
+  await first.p.waitForResponse((r) => r.url().endsWith('/v1/sync') && r.ok());
+  await join(second, 'ABCD2346'); await second.tap('Сервис'); await second.tap('Расходы'); await second.see(/1.234,5/);
+}
+
+(async () => {
+  const b = await chromium.launch();
+  const results = await Promise.allSettled([firstStart(b), demo(b), ...(process.env.LIVE ? [] : [twoPhones(b)])]);
+  await b.close();
+  results.forEach((r, i) => console.log(['first start and offline', 'demo', 'two phones'][i], r.status === 'fulfilled' ? 'ok' : r.reason));
+  assert(results.every((r) => r.status === 'fulfilled'));
+})();

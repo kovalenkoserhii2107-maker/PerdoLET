@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,18 +38,18 @@ class Photos(private val context: Context) {
         return FileProvider.getUriForFile(context, "app.perdolet.files", f)
     }
 
-    suspend fun load(id: String, cloud: Cloud): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(id: String, cloud: Cloud): ImageBitmap? = withContext(Dispatchers.IO) {
         runCatching {
             val f = file(id)
             if (!f.exists()) f.writeBytes(cloud.photo(id))
-            BitmapFactory.decodeFile(f.path)
+            BitmapFactory.decodeFile(f.path)?.asImageBitmap()
         }.getOrNull()
     }
 
     suspend fun uploadPending(cloud: Cloud) {
         for (m in dir.listFiles { f -> f.extension == "pending" }.orEmpty()) {
             val id = m.nameWithoutExtension
-            if (file(id).exists()) cloud.putPhoto(id, file(id))
+            if (file(id).exists()) cloud.putPhoto(id, file(id).readBytes())
             m.delete()
         }
     }

@@ -1,5 +1,6 @@
 package app.perdolet.core
 
+import kotlin.math.roundToLong
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
@@ -17,7 +18,7 @@ data class CheckResult(val scan: Scan, val raw: List<RawLine>, val vin: String?)
 class Diagnostics(
     private val elm: Elm327,
     private val profile: Profile,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = ::nowMs,
 ) {
     private val readings = LinkedHashMap<String, Reading>()
     private val supported = HashMap<String, Set<Int>>()
@@ -166,7 +167,7 @@ class Diagnostics(
     private suspend fun readSupported(ecuId: String) {
         val found = HashSet<Int>()
         for (base in listOf(0x00, 0x20, 0x40)) {
-            val r = ask(profile.ecu(ecuId), "01%02X".format(base)) as? ObdReply.Data ?: break
+            val r = ask(profile.ecu(ecuId), "01" + hex(base)) as? ObdReply.Data ?: break
             if (r.bytes.size < 6) break
             for (i in 0 until 32) if ((r.bytes[2 + i / 8] shr (7 - i % 8)) and 1 == 1) found += base + i + 1
             if (base + 0x20 !in found) break
@@ -197,14 +198,14 @@ class Diagnostics(
         private val GENERIC = setOf("engine", "phev")
         private const val MILE = 1.609344
 
-        fun round(v: Double) = Math.round(v * 1000) / 1000.0
+        fun round(v: Double) = (v * 1000).roundToLong() / 1000.0
 
         /** A US car may report miles. If the number only makes sense as miles, convert it. */
         fun odometerKm(raw: Double?, lastKnownKm: Double?): Double? {
             if (raw == null || lastKnownKm == null || lastKnownKm < 1000) return raw
             val asMiles = raw * MILE
             val fitsKm = raw >= lastKnownKm * 0.97
-            return if (!fitsKm && abs(asMiles - lastKnownKm) < lastKnownKm * 0.15) Math.round(asMiles).toDouble() else raw
+            return if (!fitsKm && abs(asMiles - lastKnownKm) < lastKnownKm * 0.15) asMiles.roundToLong().toDouble() else raw
         }
     }
 }

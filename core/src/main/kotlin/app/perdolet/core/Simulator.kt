@@ -1,6 +1,7 @@
 package app.perdolet.core
 
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
@@ -15,7 +16,7 @@ class CarSimulator(
     /** Cheap clones: no flow control commands, or frames lost unless the car slows down. */
     private val noFlowControl: Boolean = false,
     private val losesFrames: Boolean = false,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = ::nowMs,
 ) : ObdTransport {
     val values = HashMap(
         mapOf(
@@ -50,7 +51,7 @@ class CarSimulator(
         return when {
             c == "ATZ" -> "\r\rELM327 v1.5"
             c == "ATI" -> "ELM327 v1.5"
-            c == "ATRV" -> "%.1fV".format(java.util.Locale.ROOT, if (asleep) 12.4 else values.getValue("ecu_voltage"))
+            c == "ATRV" -> "${((if (asleep) 12.4 else values.getValue("ecu_voltage")) * 10).roundToInt() / 10.0}V"
             c.startsWith("ATFC") && noFlowControl -> "?"
             c.startsWith("ATFCSD") -> { gap = c.takeLast(2).toInt(16); "OK" }
             c.startsWith("ATSH") -> { header = c.drop(4); "OK" }
@@ -140,7 +141,7 @@ class CarSimulator(
     }
 
     private fun frames(rx: String, m: IntArray): String {
-        fun line(b: List<Int>) = rx + b.joinToString("") { "%02X".format(it) }
+        fun line(b: List<Int>) = rx + b.joinToString("") { hex(it) }
         if (m.size <= 7) return line(listOf(m.size) + m.toList() + List(7 - m.size) { 0 })
         val first = line(listOf(0x10 or (m.size shr 8), m.size and 0xFF) + m.take(6))
         if (noFlowControl && !filter.startsWith("7E")) return first

@@ -8,6 +8,8 @@ plugins {
 
 android {
     namespace = "app.perdolet"
+    // Screens and logic shared with the web version.
+    sourceSets["main"].kotlin.srcDir("../shared")
     compileSdk = 35
     defaultConfig {
         applicationId = "app.perdolet"

@@ -1,5 +1,7 @@
 package app.perdolet.core
 
+import kotlin.math.roundToInt
+
 enum class ServiceStatus { UNKNOWN, OK, SOON, OVERDUE }
 
 data class ServiceState(
@@ -40,7 +42,7 @@ object Maintenance {
         items.filter { it.enabled }.map { item ->
             val last = history.filter { item.key in it.items }.maxByOrNull { it.at }
             val kmLeft = if (item.intervalKm != null && last?.km != null && odometerKm != null) last.km + item.intervalKm - odometerKm else null
-            val daysLeft = if (item.intervalMonths != null && last != null) Math.round((last.at + item.intervalMonths * MONTH - now) / DAY).toInt() else null
+            val daysLeft = if (item.intervalMonths != null && last != null) ((last.at + item.intervalMonths * MONTH - now) / DAY).roundToInt() else null
             val used = listOfNotNull(
                 kmLeft?.let { 1 - it / item.intervalKm!! },
                 daysLeft?.let { 1 - it * DAY / (item.intervalMonths!! * MONTH) },

@@ -1,6 +1,5 @@
 package app.perdolet.core
 
-import java.io.IOException
 
 /** One question, one answer: sends a line to the adapter and returns everything up to the '>' prompt. */
 interface ObdTransport {
@@ -28,7 +27,7 @@ sealed interface ObdReply {
 data class AdapterInfo(val name: String, val version: String, val flowControl: Boolean, val protocol: String = "")
 
 /** Talks to an ELM327-compatible adapter on the car's 11-bit 500 kbit/s CAN bus. */
-class Elm327(private val transport: ObdTransport, private val clock: () -> Long = System::currentTimeMillis) {
+class Elm327(private val transport: ObdTransport, private val clock: () -> Long = ::nowMs) {
     val log = ArrayDeque<RawExchange>()
     var logging = true
     var info: AdapterInfo? = null
@@ -78,7 +77,7 @@ class Elm327(private val transport: ObdTransport, private val clock: () -> Long 
     }
 
     /** How long the adapter waits for a control unit before giving up. */
-    suspend fun replyWindow(ms: Int) { send("ATST%02X".format((ms / 4).coerceIn(1, 255))) }
+    suspend fun replyWindow(ms: Int) { send("ATST" + hex((ms / 4).coerceIn(1, 255))) }
 
     private suspend fun address(tx: String, rx: String) {
         if (this.tx != tx) {

@@ -8,7 +8,7 @@ data class Sample(val seconds: Double, val values: Map<String, Double>) {
 }
 
 /** Polls the car while driving: speed and battery every pass, slow values in turn. */
-class LiveReader(private val elm: Elm327, private val profile: Profile, private val clock: () -> Long = System::currentTimeMillis) {
+class LiveReader(private val elm: Elm327, private val profile: Profile, private val clock: () -> Long = ::nowMs) {
     private val started = clock()
     private val slow = listOf("coolant", "front", "front_cool", "rear_cool", "fuel", "gear", "ecu_v")
     private var turn = 0

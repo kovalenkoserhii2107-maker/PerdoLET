@@ -43,7 +43,7 @@ function shell(l: string, title: string, body: string): string {
 main{width:100%;max-width:400px;background:var(--card);border-radius:22px;padding:28px 24px}h1{font-size:24px;line-height:1.2;margin:0 0 12px}p{margin:0 0 14px}ul{margin:0 0 14px;padding-left:20px}
 small{color:var(--dim);font-size:14px;display:block;margin:6px 0 18px}label{font-weight:600;display:block;margin-bottom:6px}
 input[name=code]{width:100%;font:600 24px/1 ui-monospace,monospace;letter-spacing:.18em;text-align:center;text-transform:uppercase;padding:14px;border:1px solid var(--line);border-radius:12px;background:transparent;color:inherit}
-button{width:100%;padding:14px;border:0;border-radius:12px;font:600 17px/1.2 inherit;font-family:inherit;cursor:pointer}button+button{margin-top:8px}.go{background:var(--accent);color:#fff}.no{background:transparent;color:var(--accent)}
+button{width:100%;padding:14px;border:0;border-radius:12px;font:inherit;font-weight:600;line-height:1.2;cursor:pointer}button+button{margin-top:8px}.go{background:var(--accent);color:#fff}.no{background:transparent;color:var(--accent)}
 .bad{color:var(--bad);font-weight:600}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}</style><main>${body}</main></html>`;
 }
 

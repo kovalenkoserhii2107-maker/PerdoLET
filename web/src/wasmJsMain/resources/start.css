@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; --ground: #edeff3; --card: #fff; --ink: #12151a; --dim: #5b626d; --line: #dde0e6; --accent: #0a66d8; --on: #fff; }
+@media (prefers-color-scheme: dark) { :root { --ground: #000; --card: #1a1c20; --ink: #f4f5f7; --dim: #9ba2ae; --line: #2e3238; --accent: #4c9bff; --on: #00142e; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ground); overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+/* bridge.js makes it shorter while the keyboard is open. */
+#app { position: fixed; top: calc(env(safe-area-inset-top) + var(--up, 0px)); left: 0; right: 0; height: calc(var(--tall, 100%) - env(safe-area-inset-top)); touch-action: none; }
+#splash { position: fixed; inset: 0; overflow: auto; z-index: 2; background: var(--ground); color: var(--ink); font: 17px/1.45 -apple-system, system-ui, sans-serif; padding: max(56px, calc(env(safe-area-inset-top) + 32px)) 24px calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; max-width: 480px; margin: 0 auto; }
+#splash img { border-radius: 22px; }
+#splash h1 { font-size: 40px; line-height: 1.1; letter-spacing: -.03em; margin: 20px 0 8px; }
+#splash p { color: var(--dim); margin: 0 0 20px; }
+#say { display: flex; flex-direction: column; flex: 1; }
+ol { margin: 0 0 20px; padding: 0; list-style: none; background: var(--card); border-radius: 20px; overflow: hidden; }
+li { display: flex; gap: 14px; align-items: center; padding: 14px 16px; }
+li + li { border-top: 1px solid var(--line); }
+li svg { flex: none; width: 28px; height: 28px; stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+button { font: inherit; font-weight: 600; line-height: 1.2; padding: 17px; border: 0; border-radius: 16px; background: var(--accent); color: var(--on); cursor: pointer; }
+button.quiet { background: transparent; color: var(--accent); margin-top: auto; }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.wait { width: 30px; height: 30px; margin-top: 12px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--accent); animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .wait { animation-duration: 4s; } }

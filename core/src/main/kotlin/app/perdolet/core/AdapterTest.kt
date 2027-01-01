@@ -8,7 +8,7 @@ data class AdapterTestResult(
 )
 
 /** Shows within seconds whether a cheap adapter can do the job, while it can still be returned to the shop. */
-class AdapterTest(private val elm: Elm327, private val profile: Profile, private val clock: () -> Long = System::currentTimeMillis) {
+class AdapterTest(private val elm: Elm327, private val profile: Profile, private val clock: () -> Long = ::nowMs) {
     suspend fun run(onStep: (Int) -> Unit = {}): AdapterTestResult {
         val info = elm.info ?: elm.initialize()
         onStep(1)

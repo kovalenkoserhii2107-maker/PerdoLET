@@ -13,6 +13,7 @@ import app.perdolet.App
 import app.perdolet.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
@@ -20,19 +21,24 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 
-sealed interface UpdateState {
-    data object Unknown : UpdateState
-    data object Checking : UpdateState
-    data object Latest : UpdateState
-    data object Offline : UpdateState
-    data class Available(val release: Release) : UpdateState
-    data class Downloading(val release: Release, val fraction: Float) : UpdateState
-    /** The system shows its own confirmation now. */
-    data class Installing(val release: Release) : UpdateState
-    data class Failed(val release: Release) : UpdateState
-}
-
 class Updates(private val context: Context, private val cloud: Cloud, private val settings: Settings) {
+    private suspend fun download(url: String, to: File, onProgress: (Long) -> Unit) = withContext(Dispatchers.IO) {
+        if (!url.startsWith("$SERVER_URL/")) throw IOException("Unexpected address")
+        val c = connect(url)
+        try {
+            if (c.responseCode != 200) throw CloudError(c.responseCode, "download")
+            c.inputStream.use { input -> to.outputStream().use { out ->
+                val buffer = ByteArray(64 * 1024)
+                var done = 0L
+                while (true) {
+                    val n = input.read(buffer); if (n < 0) break
+                    out.write(buffer, 0, n); done += n; onProgress(done)
+                    ensureActive()
+                }
+            } }
+        } finally { c.disconnect() }
+    }
+
     private val mutable = MutableStateFlow<UpdateState>(UpdateState.Unknown)
     val state = mutable.asStateFlow()
 
@@ -57,7 +63,7 @@ class Updates(private val context: Context, private val cloud: Cloud, private va
         val apk = File(dir, "update.apk")
         mutable.value = UpdateState.Downloading(r, 0f)
         try {
-            cloud.download(r.url, apk) { mutable.value = UpdateState.Downloading(r, (it.toFloat() / r.size).coerceIn(0f, 1f)) }
+            download(r.url, apk) { mutable.value = UpdateState.Downloading(r, (it.toFloat() / r.size).coerceIn(0f, 1f)) }
             withContext(Dispatchers.IO) {
                 if (sha256(apk) != r.sha256) throw IOException("The file is damaged")
                 commit(apk)

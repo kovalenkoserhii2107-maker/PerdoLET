@@ -20,10 +20,6 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import kotlin.coroutines.resume
 
-enum class LinkProblem { WIFI_OFF, NO_ADAPTER, NO_REPLY, ASLEEP, MOVING, LOST }
-
-class LinkException(val problem: LinkProblem) : IOException(problem.name)
-
 /** A plain TCP connection to the adapter, tied to the adapter's Wi-Fi so mobile internet keeps working. */
 class TcpTransport(private val socket: Socket) : ObdTransport {
     override suspend fun exchange(command: String, timeoutMs: Long): String = withContext(Dispatchers.IO) {
@@ -47,12 +43,12 @@ class TcpTransport(private val socket: Socket) : ObdTransport {
     override fun close() { runCatching { socket.close() } }
 }
 
-class WifiAdapter(context: Context) {
+class WifiAdapter(context: Context) : AdapterLink {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
 
     /** First the Wi-Fi the phone is already on, then the system's own "connect to device" window. */
-    suspend fun open(host: String, port: Int, mayAsk: Boolean): ObdTransport {
+    override suspend fun open(host: String, port: Int, mayAsk: Boolean): ObdTransport {
         if (!wifi.isWifiEnabled) throw LinkException(LinkProblem.WIFI_OFF)
         for (n in currentWifi()) connect(n, host, port)?.let { s -> if (held == null) hold(); return TcpTransport(s) }
         // A window in the middle of a drive would only distract.
@@ -65,7 +61,7 @@ class WifiAdapter(context: Context) {
     private var held: ConnectivityManager.NetworkCallback? = null
 
     /** Lets the phone go back to its usual Wi-Fi. */
-    fun release() { held?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }; held = null }
+    override fun release() { held?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }; held = null }
 
     @Suppress("DEPRECATION")
     private fun currentWifi(): List<Network> = connectivity.allNetworks.filter {

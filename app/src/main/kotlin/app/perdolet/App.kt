@@ -46,7 +46,7 @@ class App : Application() {
         db = Db.open(this)
         cloud = Cloud(settings)
         photos = Photos(this)
-        sync = Sync(db.records(), settings, cloud, photos, File(filesDir, "profile.json"), scope)
+        sync = Sync(db.records(), settings, cloud, photos, File(filesDir, "profile.json").let { f -> ProfileStore({ f.takeIf { it.exists() }?.readText() }, { f.writeText(it) }) }, scope)
         garage = Garage(db.records(), settings, scope) { sync.soon() }
         updates = Updates(this, cloud, settings)
         link = CarLink(settings, garage, WifiAdapter(this), sync::profile, scope)
