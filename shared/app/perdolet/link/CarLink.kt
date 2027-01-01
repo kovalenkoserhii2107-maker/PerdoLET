@@ -50,7 +50,7 @@ class CarLink(
 
     private suspend fun open(driving: Boolean = false, mayAsk: Boolean = true): Elm327 {
         val s = settings.now
-        val transport = if (s.demo) CarSimulator(profile(), demoLatencyMs, driving) else (wifi ?: throw LinkException(LinkProblem.BROWSER)).open(s.host, s.port, mayAsk)
+        val transport = if (s.demo) CarSimulator(profile(), if (driving) demoLatencyMs else demoLatencyMs * 2, driving) else (wifi ?: throw LinkException(LinkProblem.BROWSER)).open(s.host, s.port, mayAsk)
         return Elm327(transport).also { try { it.initialize() } catch (e: Exception) { it.close(); throw e } }
     }
 

@@ -279,11 +279,12 @@ fun AssistantsScreen(app: App, nav: Nav) {
 }
 
 @Composable
-fun AboutScreen(nav: Nav) = Page(S.about.t(), nav::back) {
+fun AboutScreen(nav: Nav, color: String) = Page(S.about.t(), nav::back) {
     Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
         Logo(72.dp); Spacer(Modifier.width(16.dp))
         Column { Txt(S.APP, Type.title); Txt(S.version.t(APP_VERSION), Type.sub, LocalPalette.current.dim) }
     }
+    Group { Cartoon(color, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 14.dp)) }
     Group(S.sources.t()) { Txt(S.sourcesText.t(), Type.sub, modifier = Modifier.padding(16.dp)) }
 }
 

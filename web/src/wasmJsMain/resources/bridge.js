@@ -186,6 +186,7 @@
     pendingPhotos: async () => (await run('photos', 'readonly', (s) => s.getAll())).filter((p) => p.pending).map((p) => p.id).join(' '),
     photoSent: async (id) => { const p = await run('photos', 'readonly', (s) => s.get(id)); if (p) await run('photos', 'readwrite', (s) => { s.put({ ...p, pending: false }); }); },
 
+    calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
     zoneOffset: (at) => -new Date(at).getTimezoneOffset() * 60_000,
     number: (tag, v, digits) => format(`n${tag}${digits}`, () => new Intl.NumberFormat(tag, { maximumFractionDigits: digits, useGrouping: 'always' })).format(v),
     date: (tag, at) => format(`d${tag}`, () => new Intl.DateTimeFormat(tag, { dateStyle: 'medium' })).format(at),

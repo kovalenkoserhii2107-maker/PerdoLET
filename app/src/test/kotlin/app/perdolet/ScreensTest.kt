@@ -57,6 +57,8 @@ abstract class Screens(private val lang: Lang, private val dark: Boolean) {
             Screen.VehicleEdit(), Screen.Adapter, Screen.JoinCloud, Screen.Cloud, Screen.Assistants, Screen.About,
         )
         screens.forEachIndexed { i, s -> shot("s%02d-%s".format(i, s::class.simpleName)) { Root(app, {}, start = listOf(s)) } }
+        for ((n, list) in listOf(listOf(1f, 4.9f, 5.1f, 5.8f, 7f, 9.6f), listOf(1f, 2.8f, 4.9f, 9.3f, 11f, 13f), listOf(1.5f, 1.95f, 2.15f, 4.05f, 4.6f, 6f), listOf(2.7f, 4.5f, 7.3f), listOf(3f, 5f, 6.65f)).withIndex())
+            shot("cartoon$n") { androidx.compose.foundation.layout.Column { list.chunked(2).forEach { two -> androidx.compose.foundation.layout.Row { two.forEach { Cartoon("", androidx.compose.ui.Modifier.weight(1f), n to it) } } } } }
         for (i in 0..4) shot("on$i", app.settings.now.copy(onboarded = false)) { Onboarding(app, {}, startStep = i) }
     }
 }

@@ -78,6 +78,7 @@ fun problemText(x: LinkProblem) = when (x) {
 fun JobScreen(app: App, nav: Nav) {
     val p = LocalPalette.current
     val state by app.link.job.collectAsStateWithLifecycle()
+    val data by app.garage.data.collectAsStateWithLifecycle()
     val device = rememberDevice()
     KeepAwake()
     fun leave() = app.link.cancel() // the state below then closes the screen
@@ -100,8 +101,9 @@ fun JobScreen(app: App, nav: Nav) {
         else -> Column(Modifier.fillMaxSize().padding(safeScreen()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             val progress = (s as? JobState.Checking)?.progress
-            CircularProgressIndicator(Modifier.size(56.dp), color = p.accent, trackColor = p.fill, strokeWidth = 5.dp)
-            Spacer(Modifier.size(28.dp))
+            Cartoon(data.vehicle?.value?.color.orEmpty())
+            if (calmMotion()) CircularProgressIndicator(Modifier.padding(top = 16.dp).size(40.dp), color = p.accent, trackColor = p.fill, strokeWidth = 4.dp)
+            Spacer(Modifier.size(24.dp))
             val title = when (s) { is JobState.Checking -> Labels.step(s.progress.step).t(); is JobState.Testing -> S.adapterTest.t(); JobState.Clearing -> S.clearing.t(); else -> S.connecting.t() }
             Txt(title, Type.title, align = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Txt(
@@ -109,7 +111,7 @@ fun JobScreen(app: App, nav: Nav) {
                 Type.sub, p.dim, Modifier.padding(top = 6.dp), align = TextAlign.Center,
             )
             if (progress != null) Progress(progress.fraction, p.accent, Modifier.padding(top = 26.dp, start = 24.dp, end = 24.dp))
-            Spacer(Modifier.weight(1.3f))
+            Spacer(Modifier.weight(1f))
             MainButton(S.cancel.t(), quiet = true) { leave() }
         }
     }

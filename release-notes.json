@@ -1,5 +1,14 @@
 {
-  "ru": ["Настоящее фото Outlander PHEV вместо рисунка, с отметками состояния каждого узла", "Цвет кузова выбирается в карточке машины: шесть заводских, сразу стоит коричневый кварц"],
-  "uk": ["Справжнє фото Outlander PHEV замість малюнка, з позначками стану кожного вузла", "Колір кузова вибирається в картці авто: шість заводських, одразу стоїть коричневий кварц"],
-  "en": ["A real photo of the Outlander PHEV instead of the drawing, with a badge for every part", "Choose the body colour on the car’s page: six factory ones, quartz brown to start with"]
+  "ru": [
+    "Пока идёт проверка, машину осматривает нарисованный врач: пять сценок по кругу",
+    "Посмотреть их можно и в разделе «О приложении»"
+  ],
+  "uk": [
+    "Поки триває перевірка, авто оглядає намальований лікар: п’ять сценок по колу",
+    "Подивитися їх можна і в розділі «Про застосунок»"
+  ],
+  "en": [
+    "A cartoon doctor examines the car while a check runs: five scenes in a loop",
+    "They also play on the About page"
+  ]
 }

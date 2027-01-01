@@ -73,6 +73,8 @@ class LocalFormat private constructor(tag: String) {
 @Composable fun carPainter(color: String): Painter? = painterResource(
     when (color) { "silver" -> R.drawable.car_silver; "gray" -> R.drawable.car_gray; "black" -> R.drawable.car_black; "brown" -> R.drawable.car_brown; "red" -> R.drawable.car_red; else -> R.drawable.car_white },
 )
+/** The person asked the phone not to move things on the screen. */
+@Composable fun calmMotion(): Boolean { val c = LocalContext.current; return remember(c) { SystemSettings.Global.getFloat(c.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } }
 @Composable fun KeepAwake() { val v = LocalView.current; DisposableEffect(v) { v.keepScreenOn = true; onDispose { v.keepScreenOn = false } } }
 
 /** Room for the system buttons below the tabs. */

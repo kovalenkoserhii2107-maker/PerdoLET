@@ -185,7 +185,7 @@ private fun ScreenContent(app: App, nav: Nav, data: app.perdolet.data.CarData, s
     Screen.Cloud -> CloudScreen(app, nav)
     Screen.JoinCloud -> JoinScreen(app, nav)
     Screen.Assistants -> AssistantsScreen(app, nav)
-    Screen.About -> AboutScreen(nav)
+    Screen.About -> AboutScreen(nav, data.vehicle?.value?.color.orEmpty())
 }
 
 /** The adapter is busy while a drive is being recorded, so lead there instead. */

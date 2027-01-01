@@ -8,7 +8,7 @@ async function open(browser, before) {
   if (!before) p.on('pageerror', (e) => { console.error(e); process.exitCode = 1; });
   const ready = () => p.waitForSelector('#splash', { state: 'detached', timeout: 30_000 });
   await before?.(p); await p.goto(process.env.SITE); await ready();
-  const see = async (t) => { const l = p.getByText(t, { exact: true }).or(p.getByLabel(t, { exact: true })); await l.first().waitFor({ state: 'attached', timeout: 10_000 }); return l; };
+  const see = async (t, timeout = 10_000) => { const l = p.getByText(t, { exact: true }).or(p.getByLabel(t, { exact: true })); await l.first().waitFor({ state: 'attached', timeout }); return l; };
   const tap = async (t, n = 0) => {
     const l = await see(t); await p.waitForTimeout(400); // the mirror follows the picture with a small delay
     let r = await l.nth(n).boundingBox();
@@ -33,7 +33,7 @@ async function firstStart(b) {
 
 async function demo(b) {
   const { p, see, tap } = await open(b);
-  await tap('Посмотреть демо'); if (process.env.SHOT) { await p.waitForTimeout(1500); await p.screenshot({ path: process.env.SHOT.replace('.png', '-home.png') }); } await tap('Проверить машину'); await see('Найденные коды');
+  await tap('Посмотреть демо'); if (process.env.SHOT) { await p.waitForTimeout(1500); await p.screenshot({ path: process.env.SHOT.replace('.png', '-home.png') }); } await tap('Проверить машину'); await see('Найденные коды', 25_000);
   // The battery map: bring it into view, tap the weak cell (61: seventh row, first column) and a good one.
   const map = p.getByLabel(/^Отстаёт одна ячейка\./).last(); await map.waitFor({ state: 'attached' });
   await p.mouse.move(196, 500); await p.mouse.wheel(0, (await map.boundingBox()).y - 200); await p.waitForTimeout(1000);

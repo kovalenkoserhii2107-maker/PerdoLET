@@ -38,6 +38,7 @@ external object Bridge {
     fun onBack(f: () -> Unit)
     fun onInset(f: (Double) -> Unit)
     fun onVisible(f: () -> Unit)
+    fun calm(): Boolean
     fun awake(on: Boolean)
     fun search(words: String)
     fun copy(text: String)

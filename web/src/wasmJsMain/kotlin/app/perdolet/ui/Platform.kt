@@ -69,6 +69,7 @@ private val cars = mutableStateMapOf<String, Painter>()
     LaunchedEffect(color) { if (color !in cars) runCatching { cars[color] = BitmapPainter(Base64.decode(Bridge.binary("car_$color.webp").text()).decodeToImageBitmap()) } }
     return cars[color]
 }
+@Composable fun calmMotion(): Boolean = remember { Bridge.calm() }
 @Composable fun KeepAwake() = DisposableEffect(Unit) { Bridge.awake(true); onDispose { Bridge.awake(false) } }
 
 /** The strip under the Home indicator on iPhone. The top is handled by start.css. */

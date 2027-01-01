@@ -34,8 +34,8 @@ import app.perdolet.core.Level
 const val OUR_COLOR = "brown"
 
 /** The colours this model was sold in; tools/car-photo.py paints the picture for each. */
-private class Paint(val id: String, val name: T, val color: Color)
-private val PAINTS = listOf(
+internal class Paint(val id: String, val name: T, val color: Color)
+internal val PAINTS = listOf(
     Paint("white", T("Белый", "Білий", "White"), Color(0xFFF7F7F5)),
     Paint("silver", T("Серебристый", "Сріблястий", "Silver"), Color(0xFFBFC3C8)),
     Paint("gray", T("Серый", "Сірий", "Grey"), Color(0xFF6B7078)),
