@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,8 +25,10 @@ import app.perdolet.core.Vehicle
 import app.perdolet.data.Garage
 import app.perdolet.data.Kind
 import app.perdolet.data.Lang
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val ASKED = listOf("engine_oil", "cabin_filter", "air_filter", "brake_fluid", "brake_pads", "transaxle_front", "spark_plugs", "battery_12v")
 
@@ -47,13 +50,25 @@ fun Onboarding(app: App, onLanguage: (Lang) -> Unit, startStep: Int = 0) {
     var other by rememberSaveable { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
 
+    /** The garage may already have a car added from the other phone. */
+    suspend fun sharedCar() = app.db.records().observe("vehicle", "").first().firstOrNull()?.id
+    /** Fresh news from the cloud, without waiting forever on a bad connection. */
+    suspend fun refresh() { val sync = app.scope.async { app.sync.run() }; withTimeoutOrNull(8_000) { sync.await() } }
+    suspend fun openGarage() {
+        val car = sharedCar()
+        if (car != null) app.settings.update { it.copy(vehicleId = car, onboarded = true) } else step = 2
+    }
+    // Setup was cut short after the code had been accepted: the phone is connected, so the code is not asked again.
+    LaunchedEffect(Unit) { if (step == 0 && app.settings.now.joined) { refresh(); if (step == 0 && app.settings.now.joined) openGarage() } }
+
     fun finish() {
         if (saving) return
         saving = true
         val fine = Units.parse(km)?.let { u.toKm(it) }
         app.scope.launch {
             val now = nowMs()
-            val id = app.garage.createVehicle(Vehicle(name.trim().ifEmpty { "Outlander PHEV" }, vin.takeIf { it.length == 17 }.orEmpty(), year = year.toIntOrNull() ?: 2018, odometerKm = fine, odometerAt = now))
+            if (app.settings.now.joined) refresh()
+            val id = sharedCar() ?: app.garage.createVehicle(Vehicle(name.trim().ifEmpty { "Outlander PHEV" }, vin.takeIf { it.length == 17 }.orEmpty(), year = year.toIntOrNull() ?: 2018, odometerKm = fine, odometerAt = now))
             val records = open.mapNotNull { k ->
                 val months = Units.parse(ago[k].orEmpty()); val atKm = Units.parse(at[k].orEmpty())?.let { u.toKm(it) }
                 if (months == null && atKm == null) null
@@ -75,22 +90,19 @@ fun Onboarding(app: App, onLanguage: (Lang) -> Unit, startStep: Int = 0) {
             Logo(112.dp)
             Txt(S.APP, Type.large.copy(fontSize = Type.giant.fontSize * 0.62f, lineHeight = Type.giant.lineHeight * 0.68f), modifier = Modifier.padding(top = 22.dp))
             Txt(S.welcome.t(), Type.title, modifier = Modifier.padding(top = 6.dp))
-            Txt(S.welcomeNote.t(), Type.body, LocalPalette.current.dim, Modifier.padding(top = 10.dp))
+            Txt((if (prefs.joined) S.joinedNote else S.welcomeNote).t(), Type.body, LocalPalette.current.dim, Modifier.padding(top = 10.dp))
             Spacer(Modifier.weight(1.2f))
-            MainButton(S.haveCode.t()) { step = 1 }
-            Spacer(Modifier.height(10.dp))
-            MainButton(S.noCode.t(), quiet = true) { step = 2 }
+            if (prefs.joined) MainButton(S.next.t()) { scope.launch { openGarage() } }
+            else {
+                MainButton(S.haveCode.t()) { step = 1 }
+                Spacer(Modifier.height(10.dp))
+                MainButton(S.noCode.t(), quiet = true) { step = 2 }
+            }
             Spacer(Modifier.height(10.dp))
             MainButton(S.demoOpen.t(), quiet = true) { scope.launch { Demo.enter(app) } }
         }
         1 -> Page(S.haveCode.t(), { step = 0 }) {
-            JoinForm(app) {
-                scope.launch {
-                    // The garage may already have a car added from the other phone.
-                    val car = app.db.records().observe("vehicle", "").first().firstOrNull()
-                    if (car != null) app.settings.update { it.copy(vehicleId = car.id, onboarded = true) } else step = 2
-                }
-            }
+            JoinForm(app) { scope.launch { openGarage() } }
         }
         2 -> Page(S.aboutCar.t(), { step = 0 }, subtitle = S.aboutCarNote.t()) {
             val bad = km.isNotBlank() && Units.parse(km) == null

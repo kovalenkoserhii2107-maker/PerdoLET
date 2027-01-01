@@ -33,21 +33,32 @@
   const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
+  // A page opened just as a new version comes out may miss a file; opening it again gets everything from one version.
+  const again = () => {
+    const last = Number(sessionStorage.getItem('reloadedAt'));
+    if (!navigator.onLine || Date.now() - last < 60_000) return false;
+    sessionStorage.setItem('reloadedAt', String(Date.now())); setTimeout(() => location.reload(), 1500);
+    return true;
+  };
+  let failed = false;
   const fail = (e) => {
-    if (!document.getElementById('splash')) return;
+    if (failed || !document.getElementById('splash')) return;
+    failed = true;
+    if (again()) return;
     const why = e?.reason ?? e?.error ?? e;
     say.replaceChildren(el('p', t.fail), el('pre', String(why?.stack ?? why?.message ?? why?.type ?? why).slice(0, 600)), el('button', t.retry, { onclick: () => location.reload() }));
   };
   globalThis.cannotDraw = (facts) => {
     say.replaceChildren(el('p', t.draw), el('pre', facts), el('button', t.retry, { onclick: () => location.reload() }));
   };
+  const build = document.currentScript.src.split('?')[1] ?? ''; // every file of this page comes from the same version
   const script = (src) => new Promise((ok, no) => { document.head.append(el('script', '', { src, onload: ok, onerror: no })); });
   const start = async () => {
     say.replaceChildren(el('div', '', { className: 'wait' }));
     addEventListener('unhandledrejection', fail);
     addEventListener('error', fail);
     navigator.storage?.persist?.();
-    try { await script('bridge.js'); await bridge.ready; await script('perdolet.js'); } catch (e) { fail(e); }
+    try { await script(`bridge.js?${build}`); await bridge.ready; await script(`perdolet.js?${build}`); } catch (e) { fail(e); }
   };
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});

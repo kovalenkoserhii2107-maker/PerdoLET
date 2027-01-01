@@ -2,7 +2,8 @@ import type { Env } from './db';
 
 /**
  * The web version lives in KV: tools/publish-web.sh writes `web:<build>:<path>` and then points `web:live` at the build.
- * The offline worker asks for its own build with ?v=, so a page never mixes files of two versions.
+ * `web:live` lists the live build and after it the ones before. Pages ask for their own build with ?v=, so they never mix
+ * files of two versions; the one thing asked for without it, a .wasm named after its content, is also looked up in older builds.
  */
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', json: 'application/json',
@@ -17,15 +18,19 @@ export async function handleWeb(req: Request, env: Env, url: URL): Promise<Respo
   const type = /^[\w-]+(\/[\w-]+)*\.(\w+)$/.test(path) ? TYPES[path.slice(path.lastIndexOf('.') + 1)] : undefined;
   const asked = url.searchParams.get('v');
   const pinned = asked && /^[0-9a-f]{12}$/.test(asked) ? asked : null;
-  const build = pinned ?? (await env.FILES.get('web:live', { cacheTtl: 60 }));
+  const builds = pinned ? [pinned] : ((await env.FILES.get('web:live', { cacheTtl: 60 })) ?? '').split(',').filter(Boolean);
+  const build = builds[0];
   if (!type || !build) return new Response('Not found', { status: 404 });
   const headers = {
     'Content-Type': type, ETag: `W/"${build}"`, 'Cache-Control': pinned ? 'public, max-age=31536000, immutable' : 'no-cache',
     'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   };
   if (req.headers.get('If-None-Match')?.includes(build)) return new Response(null, { status: 304, headers });
-  const key = `web:${build}:${path}`;
-  // KV also remembers that a key was missing, so a fresh build is asked for again with the shortest memory.
-  const file = (await env.FILES.get(key, { type: 'stream', cacheTtl: 3600 })) ?? (await env.FILES.get(key, { type: 'stream', cacheTtl: 30 }));
-  return file ? new Response(file, { headers }) : new Response('Not found', { status: 404 });
+  for (const b of /^[0-9a-f]{20}\.wasm$/.test(path) ? builds : [build]) {
+    const key = `web:${b}:${path}`;
+    // KV also remembers that a key was missing, so a fresh build is asked for again with the shortest memory.
+    const file = (await env.FILES.get(key, { type: 'stream', cacheTtl: 3600 })) ?? (await env.FILES.get(key, { type: 'stream', cacheTtl: 30 }));
+    if (file) return new Response(file, { headers });
+  }
+  return new Response('Not found', { status: 404 });
 }

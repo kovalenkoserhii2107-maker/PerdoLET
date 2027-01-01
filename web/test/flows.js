@@ -2,12 +2,12 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
-async function open(browser) {
-  const context = await browser.newContext({ viewport: { width: 393, height: 852 }, locale: 'ru-UA', timezoneId: 'Europe/Kyiv', hasTouch: true });
+async function open(browser, before) {
+  const context = await browser.newContext({ ...(before && { serviceWorkers: 'block' }), viewport: { width: 393, height: 852 }, locale: 'ru-UA', timezoneId: 'Europe/Kyiv', hasTouch: true });
   const p = await context.newPage();
-  p.on('pageerror', (e) => { console.error(e); process.exitCode = 1; });
+  if (!before) p.on('pageerror', (e) => { console.error(e); process.exitCode = 1; });
   const ready = () => p.waitForSelector('#splash', { state: 'detached', timeout: 30_000 });
-  await p.goto(process.env.SITE); await ready();
+  await before?.(p); await p.goto(process.env.SITE); await ready();
   const see = async (t) => { const l = p.getByText(t, { exact: true }).or(p.getByLabel(t, { exact: true })); await l.first().waitFor({ state: 'attached', timeout: 10_000 }); return l; };
   const tap = async (t, n = 0) => {
     const l = await see(t); await p.waitForTimeout(400); // the mirror follows the picture with a small delay
@@ -44,16 +44,26 @@ async function demo(b) {
 async function twoPhones(b) {
   const first = await open(b), second = await open(b);
   const join = async (x, code) => { await x.tap('У меня есть код'); await x.type('Код из 8 знаков', code, 1); await x.tap('Подключить'); };
+  // Setup cut short after the code: the next start carries on instead of asking for the spent code.
+  await join(second, 'ABCD2346'); await second.see('Пробег сейчас, км'); await second.p.reload(); await second.ready(); await second.see('Пробег сейчас, км');
   await join(first, 'ABCD2345'); await first.type('Пробег сейчас, км', '150000'); await first.tap('Дальше'); await first.tap('Пропустить'); await first.tap('Начать');
   await first.tap('Сервис'); await first.tap('Расходы'); await first.tap('Добавить расход', 1); await first.type('Сумма', '1234,5'); await first.tap('Сохранить');
   await first.p.waitForResponse((r) => r.url().endsWith('/v1/sync') && r.ok());
-  await join(second, 'ABCD2346'); await second.tap('Сервис'); await second.tap('Расходы'); await second.see(/1.234,5/);
+  // It was connected before there was a car, so after a restart it finds the car and asks for nothing.
+  await second.p.reload(); await second.ready(); await second.tap('Сервис'); await second.tap('Расходы'); await second.see(/1.234,5/);
+}
+
+/** A file is missing once, as when a new version comes out mid-load: the page must recover without being asked. */
+async function lostFile(b) {
+  let lost = 0;
+  const { see } = await open(b, (p) => p.route(/\.wasm$/, (r) => (lost++ ? r.continue() : r.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' }))));
+  await see('Посмотреть демо'); assert(lost > 1);
 }
 
 (async () => {
   const b = await chromium.launch();
-  const results = await Promise.allSettled([firstStart(b), demo(b), ...(process.env.LIVE ? [] : [twoPhones(b)])]);
+  const results = await Promise.allSettled([firstStart(b), demo(b), lostFile(b), ...(process.env.LIVE ? [] : [twoPhones(b)])]);
   await b.close();
-  results.forEach((r, i) => console.log(['first start and offline', 'demo', 'two phones'][i], r.status === 'fulfilled' ? 'ok' : r.reason));
+  results.forEach((r, i) => console.log(['first start and offline', 'demo', 'lost file', 'two phones'][i], r.status === 'fulfilled' ? 'ok' : r.reason));
   assert(results.every((r) => r.status === 'fulfilled'));
 })();

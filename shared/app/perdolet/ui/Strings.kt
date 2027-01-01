@@ -366,6 +366,7 @@ object S {
     // First start
     val welcome = T("Всё о вашем Outlander PHEV в одном месте", "Усе про ваш Outlander PHEV в одному місці", "Everything about your Outlander PHEV in one place")
     val welcomeNote = T("Приложение читает машину через адаптер, следит за обслуживанием и хранит историю.", "Застосунок читає авто через адаптер, стежить за обслуговуванням і зберігає історію.", "The app reads the car through an adapter, keeps track of service and stores the history.")
+    val joinedNote = T("Телефон уже подключён к общему гаражу. Осталось добавить машину.", "Телефон уже підключено до спільного гаража. Залишилося додати авто.", "This phone is already connected to the shared garage. Only the car is left to add.")
     val haveCode = T("У меня есть код", "У мене є код", "I have a code")
     val noCode = T("Продолжить без облака", "Продовжити без хмари", "Continue without the cloud")
     val aboutCar = T("Ваша машина", "Ваше авто", "Your car")

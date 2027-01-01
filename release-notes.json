@@ -1,17 +1,14 @@
 {
   "ru": [
-    "Тяговая батарея: карта всех ячеек, на которой сразу видно слабые",
-    "Вывод о ячейках словами и шкала разброса: норма, следить, ремонт",
-    "Есть веб-версия для iPhone и компьютера"
+    "Прерванная настройка продолжается с того же места: код больше не спрашивается второй раз",
+    "Если машину уже добавили с другого телефона, она открывается сама"
   ],
   "uk": [
-    "Тягова батарея: мапа всіх комірок, на якій одразу видно слабкі",
-    "Висновок про комірки словами та шкала розкиду: норма, стежити, ремонт",
-    "Є вебверсія для iPhone і комп’ютера"
+    "Перерване налаштування продовжується з того самого місця: код більше не запитується вдруге",
+    "Якщо авто вже додали з іншого телефона, воно відкривається саме"
   ],
   "en": [
-    "Traction battery: a map of every cell that shows the weak ones at once",
-    "A verdict on the cells in words and a gap scale: normal, keep an eye, repair",
-    "There is a web version for iPhone and computers"
+    "Interrupted setup carries on where it stopped: the code is not asked for a second time",
+    "A car already added from another phone opens by itself"
   ]
 }

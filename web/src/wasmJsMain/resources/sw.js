@@ -17,6 +17,8 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith('/app/') || url.pathname.endsWith('/version.json')) return;
+  const build = url.searchParams.get('v');
+  if (build && build !== BUILD) return; // a page of another version: the server still has its files
   const key = e.request.mode === 'navigate' ? './' : e.request;
   e.respondWith(caches.open(CACHE).then((c) => c.match(key, { ignoreSearch: true })).then((r) => r ?? fetch(e.request)));
 });

@@ -185,3 +185,16 @@ test('guessing codes gets locked out', async () => {
   for (let i = 0; i < 12; i++) last = await call('POST', '/v1/join', null, { code: `ZZZZ99${10 + i}` });
   assert.equal(last.status, 429);
 });
+
+test('a page that loads while a new web version comes out still gets its files', async () => {
+  const [now, old] = ['a'.repeat(12), 'b'.repeat(12)], wasm = (c) => `${c.repeat(20)}.wasm`;
+  const items = { 'web:live': `${now},${old}`, [`web:${now}:app.js`]: 'new', [`web:${old}:app.js`]: 'old', [`web:${now}:${wasm('1')}`]: 'n', [`web:${old}:${wasm('2')}`]: 'o' };
+  const file = join(state, 'web.json'); writeFileSync(file, JSON.stringify(Object.entries(items).map(([key, value]) => ({ key, value }))));
+  wrangler('kv', 'bulk', 'put', file, '--binding', 'FILES');
+  const get = async (path) => { const r = await fetch(`${BASE}/app/${path}`); return [r.status, r.headers.get('content-type'), await r.text()]; };
+  assert.deepEqual(await get('app.js'), [200, 'text/javascript; charset=utf-8', 'new']);
+  assert.deepEqual(await get(`app.js?v=${old}`), [200, 'text/javascript; charset=utf-8', 'old']);
+  assert.deepEqual(await get(wasm('1')), [200, 'application/wasm', 'n']);
+  assert.deepEqual(await get(wasm('2')), [200, 'application/wasm', 'o']);
+  assert.equal((await get(wasm('3')))[0], 404);
+});

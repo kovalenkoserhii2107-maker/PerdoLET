@@ -15,8 +15,8 @@ android {
         applicationId = "app.perdolet"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2 // major * 10000 + minor * 100 + patch
-        versionName = "0.0.2"
+        versionCode = 3 // major * 10000 + minor * 100 + patch
+        versionName = "0.0.3"
         buildConfigField("String", "SERVER_URL", "\"https://perdolet.kovalenkoserhii2107.workers.dev\"")
         androidResources.localeFilters += listOf("ru", "uk", "en")
     }
