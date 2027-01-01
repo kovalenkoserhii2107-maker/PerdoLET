@@ -1,5 +1,56 @@
 // Everything the app needs from the browser. Kotlin side: Bridge.kt.
 (() => {
+  // --- the first picture: the splash stays until something has really been drawn
+  const facts = { frames: 0, notes: [] };
+  const note = (s) => { if (facts.notes.length < 12) facts.notes.push(String(s).slice(0, 300)); };
+  addEventListener('error', (e) => note(e.error?.stack ?? e.message));
+  addEventListener('unhandledrejection', (e) => note(e.reason?.stack ?? e.reason));
+  let shown = false, composed = false, surface = null, gl = null;
+  const small = Object.assign(document.createElement('canvas'), { width: 12, height: 24 }).getContext('2d', { willReadFrequently: true });
+  const isBlank = () => {
+    small.clearRect(0, 0, 12, 24);
+    small.drawImage(surface, 0, 0, 12, 24);
+    const d = small.getImageData(0, 0, 12, 24).data;
+    facts.pixel = `${d[0]},${d[1]},${d[2]},${d[3]}`;
+    for (let i = 4; i < d.length; i += 4) if (d[i] !== d[0] || d[i + 1] !== d[1] || d[i + 2] !== d[2]) return false;
+    return true;
+  };
+  const show = () => { if (shown || !composed || facts.blank !== false) return; shown = true; document.getElementById('splash')?.remove(); };
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    const c = getContext.call(this, kind, ...rest);
+    if (!String(kind).startsWith('webgl')) return c;
+    if (!c) { note(`no ${kind}`); return c; }
+    if (c === gl) return c;
+    surface = this; gl = c;
+    this.addEventListener('webglcontextlost', () => note('context lost'));
+    const { linkProgram } = c;
+    c.linkProgram = (program) => {
+      linkProgram.call(c, program);
+      if (!shown && !facts.link && !c.getProgramParameter(program, c.LINK_STATUS)) { facts.link = true; note(`link: ${c.getProgramInfoLog(program)} ${c.getAttachedShaders(program).map((s) => c.getShaderInfoLog(s)).join(' ')}`); }
+    };
+    return c;
+  };
+  // The picture can be read only in the same step it was drawn in.
+  const nextFrame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (f) => nextFrame.call(globalThis, (t) => {
+    f(t);
+    if (shown || !surface) return;
+    facts.frames++;
+    try { facts.blank = isBlank(); } catch (e) { note(e); facts.blank = false; }
+    show();
+  });
+  const report = () => {
+    const box = (e) => { const r = e?.getBoundingClientRect(); return r ? `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}` : '-'; };
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    return [
+      navigator.userAgent.replace(/^Mozilla\/5\.0 /, ''), `icon ${navigator.standalone} ${document.visibilityState} composed ${composed}`,
+      `window ${innerWidth}x${innerHeight} view ${Math.round(visualViewport?.height ?? 0)} ×${devicePixelRatio}`, `app ${box(document.getElementById('app'))}`,
+      `canvas ${surface ? `${surface.width}x${surface.height} at ${box(surface)}` : 'none'}`, `frames ${facts.frames} blank ${facts.blank} pixel ${facts.pixel}`,
+      `gl ${gl ? `${gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)} error ${gl.getError()} lost ${gl.isContextLost()}` : 'none'}`, ...facts.notes,
+    ].join('\n');
+  };
+
   const texts = { origin: location.origin };
   const FILES = ['outlander-phev.json', 'trouble-codes-en.tsv'];
   const BINARY = ['fonts/inter_regular.ttf', 'fonts/inter_medium.ttf', 'fonts/inter_semibold.ttf', 'fonts/inter_bold.ttf', 'icons/icon-192.png'];
@@ -160,18 +211,24 @@
     update: async () => {
       const reg = await navigator.serviceWorker?.getRegistration();
       if (reg) {
+        const taken = new Promise((ok) => navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }));
         await reg.update();
         const next = reg.installing ?? reg.waiting;
         if (next) {
           if (next.state === 'installing') await new Promise((ok, no) => next.addEventListener('statechange', () => (next.state === 'redundant' ? no(new Error('update')) : ok())));
-          const taken = new Promise((ok) => navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }));
-          next.postMessage('take over');
           await Promise.race([taken, new Promise((ok) => setTimeout(ok, 5000))]);
         }
       }
       location.reload();
     },
-    started: () => { document.getElementById('splash')?.remove(); },
+    started: () => {
+      composed = true;
+      show();
+      const app = document.getElementById('app');
+      // Still nothing: a change of size makes the drawing surface anew.
+      setTimeout(() => { if (shown) return; note(`redraw after ${facts.frames} frames`); app.style.marginTop = '1px'; app.style.maxHeight = 'calc(100% - 2px)'; setTimeout(() => { app.style.marginTop = app.style.maxHeight = ''; }, 300); }, 2500);
+      setTimeout(() => { if (!shown) globalThis.cannotDraw(report()); }, 6000);
+    },
     look: (dark, lang) => {
       document.documentElement.lang = lang;
       document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = dark ? '#000000' : '#edeff3'; });

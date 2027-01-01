@@ -9,13 +9,11 @@ self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) 
   const r = await fetch(`${f}?v=${BUILD}`, { cache: 'reload' });
   if (!r.ok) throw new Error(f);
   await c.put(f, r);
-})))));
+}))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('perdolet-') && k !== CACHE) await caches.delete(k);
   await self.clients.claim();
 })()));
-// The app asks for this when the person agrees to update.
-self.addEventListener('message', (e) => { if (e.data === 'take over') self.skipWaiting(); });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith('/app/') || url.pathname.endsWith('/version.json')) return;
