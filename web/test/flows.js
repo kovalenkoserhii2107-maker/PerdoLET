@@ -33,7 +33,7 @@ async function firstStart(b) {
 
 async function demo(b) {
   const { p, see, tap } = await open(b);
-  await tap('Посмотреть демо'); if (process.env.SHOT) { await p.waitForTimeout(1500); await p.screenshot({ path: process.env.SHOT.replace('.png', '-home.png') }); } await tap('Проверить машину'); await see('Найденные коды', 25_000);
+  await tap('Посмотреть демо'); if (process.env.SHOT) { await p.waitForTimeout(1500); await p.screenshot({ path: process.env.SHOT.replace('.png', '-home.png') }); } await tap('Проверить машину'); await see('Ошибки', 25_000);
   // The battery map: bring it into view, tap the weak cell (61: seventh row, first column) and a good one.
   const map = p.getByLabel(/^Отстаёт одна ячейка\./).last(); await map.waitFor({ state: 'attached' });
   await p.mouse.move(196, 500); await p.mouse.wheel(0, (await map.boundingBox()).y - 200); await p.waitForTimeout(1000);
@@ -46,12 +46,20 @@ async function demo(b) {
 
 async function twoPhones(b) {
   const first = await open(b), second = await open(b);
-  const join = async (x, code) => { await x.tap('У меня есть код'); await x.type('Код из 8 знаков', code, 1); await x.tap('Подключить'); };
+  const join = async (x, code) => { await x.tap('У меня есть код'); await x.type('Код из 8 знаков', code); await x.tap('Подключить'); };
   // Setup cut short after the code: the next start carries on instead of asking for the spent code.
   await join(second, 'ABCD2346'); await second.see('Пробег сейчас, км'); await second.p.reload(); await second.ready(); await second.see('Пробег сейчас, км');
   await join(first, 'ABCD2345'); await first.type('Пробег сейчас, км', '150000'); await first.tap('Дальше'); await first.tap('Пропустить'); await first.tap('Начать');
   await first.tap('Сервис'); await first.tap('Расходы'); await first.tap('Добавить расход', 1); await first.type('Сумма', '1234,5'); await first.tap('Сохранить');
   await first.p.waitForResponse((r) => r.url().endsWith('/v1/sync') && r.ok());
+  // One link for every assistant: made, copied with a request in words, and it opens without signing in.
+  await first.context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await first.tap('Настройки'); await first.tap(/^Ассистенты/); await first.tap('Создать ссылку'); await first.tap('Скопировать сообщение'); await first.see('Скопировано, вставьте в чат');
+  if (process.env.SHOT) await first.p.screenshot({ path: process.env.SHOT.replace('.png', '-assistants.png') });
+  const message = await first.p.evaluate(() => navigator.clipboard.readText()), page = message.match(/\/a\/\w+$/)?.[0];
+  assert.ok(message.startsWith('Это данные моего Mitsubishi') && page); const html = await (await fetch(new URL(page, process.env.SITE))).text();
+  assert.match(html, /How to analyse/); assert.match(html, /1234\.5/);
+  await first.p.goBack();
   // It was connected before there was a car, so after a restart it finds the car and asks for nothing.
   await second.p.reload(); await second.ready(); await second.tap('Сервис'); await second.tap('Расходы'); await second.see(/1.234,5/);
 }

@@ -16,8 +16,9 @@ class CloudError(val status: Int, val code: String) : IOException("$status $code
 @Serializable data class SyncReply(val cursor: Long, val hasMore: Boolean, val changes: List<Change>)
 @Serializable data class DeviceInfo(val id: String, val name: String, val lastSeen: Long)
 @Serializable data class AssistantInfo(val id: String, val name: String, val connectedAt: Long)
+@Serializable data class LinkInfo(val url: String, val usedAt: Long? = null)
 @Serializable data class GarageInfo(
-    val name: String, val thisDevice: String, val devices: List<DeviceInfo>, val mcpUrl: String, val assistants: List<AssistantInfo>,
+    val name: String, val thisDevice: String, val devices: List<DeviceInfo>, val mcpUrl: String, val assistants: List<AssistantInfo>, val link: LinkInfo? = null,
 )
 @Serializable data class CodeReply(val code: String, val expiresAt: Long)
 @Serializable data class Release(
@@ -33,6 +34,8 @@ class Cloud(private val settings: Settings, private val base: String = SERVER_UR
     suspend fun sync(r: SyncRequest): SyncReply = json(call("POST", "/v1/sync", PerdoJson.encodeToString(SyncRequest.serializer(), r).encodeToByteArray()))
     suspend fun garage(): GarageInfo = json(call("GET", "/v1/garage"))
     suspend fun code(kind: String): CodeReply = json(call("POST", "/v1/codes", """{"kind":"$kind"}""".encodeToByteArray()))
+    suspend fun makeLink(): LinkInfo = json(call("POST", "/v1/link"))
+    suspend fun dropLink() { call("DELETE", "/v1/link") }
     suspend fun removeDevice(id: String) { call("DELETE", "/v1/devices/$id") }
     suspend fun removeAssistant(id: String) { call("DELETE", "/v1/assistants/$id") }
     suspend fun profile(): String? = try { call("GET", "/v1/profile").decodeToString() } catch (e: CloudError) { if (e.status == 404) null else throw e }

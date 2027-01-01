@@ -162,6 +162,35 @@ test('assistant: connects with a code, reads, adds, and cannot reach other garag
   await assert.rejects(tool('get_overview'));
 });
 
+test('one link: a page for a chat, tools for the settings, and it can be switched off', async () => {
+  const day = Date.now();
+  await call('POST', '/v1/sync', s.a, { cursor: 0, changes: [rec('car1', 'vehicle', { name: 'Outlander', year: 2018, vin: 'TESTVIN0000000001', odometerKm: 150000, odometerAt: day }, day), rec('bad1', 'fault', { at: day, title: '<script>x</script>', status: 'active' }, day)] });
+  const { url } = (await call('POST', '/v1/link', s.a)).body;
+  assert.match(url, /\/a\/[2-9A-Z]{26}$/);
+  assert.equal((await call('POST', '/v1/link', s.b)).body.url, url, 'both phones get the same link');
+  const open = async (u) => { const r = await fetch(u); return [r.status, await r.text(), r]; };
+  const [status, html, res] = await open(url);
+  assert.equal(status, 200); assert.match(res.headers.get('x-robots-tag'), /noindex/); assert.equal(res.headers.get('cache-control'), 'no-store');
+  for (const part of ['How to analyse', 'hv_capacity_ah', 'U0141', 'engine_oil', 'trouble-codes-en.tsv', '/check/scan1', '/trip/trip1']) assert.ok(html.includes(part), part);
+  assert.ok(!html.includes('<script>') && !html.includes('TESTVIN'), 'records are escaped and the VIN stays out');
+  assert.ok((await open(`${url}/check/scan1`))[1].includes('31.2')); assert.ok((await open(`${url}/trip/trip1`))[1].includes('speed'));
+  assert.equal((await open(`${url}/check/o5`))[0], 404); assert.equal((await open(`${url.slice(0, -1)}9`))[0], 404);
+
+  const c = new Client({ name: 't', version: '1' });
+  await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { 'User-Agent': 'Claude-User' } } }));
+  const tool = async (name, args = {}) => (await c.callTool({ name, arguments: args })).content[0].text;
+  assert.match(await tool('get_guide'), /Limits used by the app/);
+  assert.equal(JSON.parse(await tool('get_overview')).vehicle.vin, undefined);
+  await tool('add_odometer', { odometer_km: 150500 });
+  const last = (await call('POST', '/v1/sync', s.b, { cursor: 0, changes: [] })).body.changes.find((r) => r.data.km === 150500);
+  assert.equal(last.author, 'Claude');
+
+  assert.ok((await call('GET', '/v1/garage', s.a)).body.link.usedAt > 0); assert.equal((await call('GET', '/v1/garage', s.x)).body.link, null);
+  assert.equal((await call('DELETE', '/v1/link', s.b)).status, 200);
+  assert.equal((await open(url))[0], 404); await assert.rejects(c.callTool({ name: 'get_overview', arguments: {} }));
+  assert.notEqual((await call('POST', '/v1/link', s.a)).body.url, url);
+});
+
 test('updates: the phone sees the newest version and downloads exactly that file', async () => {
   assert.equal((await call('GET', '/v1/app')).status, 404);
   assert.match(await (await fetch(`${BASE}/download`)).text(), /nothing to download/);

@@ -1,5 +1,6 @@
 package app.perdolet.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import app.perdolet.data.SERVER_URL
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
@@ -56,12 +57,12 @@ fun SettingsTab(app: App, nav: Nav, data: CarData, onLanguage: (Lang) -> Unit) {
             if (cars.isNotEmpty()) Line()
             Item(S.addCar.t(), titleColor = p.accent, onClick = { nav.push(Screen.VehicleEdit()) }, chevron = false)
         }
-        if (readsCar || prefs.demo) Group(S.adapter.t()) { Item(S.adapterTest.t(), subtitle = S.adapterTestNote.t(), onClick = { nav.push(Screen.Adapter) }) }
         if (!prefs.demo) Group(S.cloud.t()) {
             val (text, level) = syncText(app)
             Item(if (prefs.joined) prefs.garageName.ifBlank { S.cloud.t() } else S.cloudJoin.t(), subtitle = text, level = level, onClick = { nav.push(if (prefs.joined) Screen.Cloud else Screen.JoinCloud) })
-            if (prefs.joined) { Line(); Item(S.connectAssistant.t(), subtitle = "ChatGPT, Claude, Gemini", onClick = { nav.push(Screen.Assistants) }) }
+            if (prefs.joined) { Line(); Item(S.assistants.t(), subtitle = "Claude, ChatGPT, Gemini", onClick = { nav.push(Screen.Assistants) }) }
         }
+        if (readsCar || prefs.demo) Group { Item(S.adapter.t(), onClick = { nav.push(Screen.Adapter) }) }
         UpdateGroup(app)
         Group(S.general.t()) {
             Txt(S.language.t(), Type.note, p.dim, Modifier.padding(start = 16.dp, top = 12.dp))
@@ -99,14 +100,14 @@ private fun UpdateGroup(app: App) {
     val scope = rememberCoroutineScope()
     val go = rememberInstaller(app)
     val u = units()
-    Group(S.version.t(APP_VERSION)) {
+    Group {
         when (val s = state) {
             is UpdateState.Available -> { Item(S.updateReady.t(s.release.versionName), subtitle = s.release.notes[LocalPrefs.current.lang.tag]?.joinToString("\n")); Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) { MainButton(S.updateGo.t()) { go(s.release) } } }
             is UpdateState.Downloading -> Item(S.updateDownloading.t(s.release.versionName), value = "${u.number(s.fraction * 100.0)} %", below = { Progress(s.fraction, LocalPalette.current.accent, Modifier.padding(top = 8.dp)) })
             is UpdateState.Installing -> Item(S.updateInstalling.t())
             is UpdateState.Failed -> Item(S.updateFailed.t(), level = Level.WATCH, onClick = { go(s.release) })
             else -> Item(
-                S.updateCheck.t(), titleColor = LocalPalette.current.accent, chevron = false, onClick = { scope.launch { app.updates.check() } },
+                S.updateCheck.t(), value = APP_VERSION, titleColor = LocalPalette.current.accent, chevron = false, onClick = { scope.launch { app.updates.check() } },
                 subtitle = when (s) { UpdateState.Latest -> S.updateLatest.t(); UpdateState.Checking -> S.updateChecking.t(); UpdateState.Offline -> S.updateOffline.t(); else -> null },
             )
         }
@@ -160,11 +161,11 @@ fun VehicleEditScreen(app: App, nav: Nav, data: CarData, id: String?) {
         }
         nav.back()
     }) {
-        Group(footer = S.vinHint.t()) {
+        Group(footer = S.vinShort.t()) {
             Field(S.carName.t(), name, { name = it }); Line(); Field(S.year.t(), year, { year = it.filter(Char::isDigit).take(4) }, whole = true); Line()
-            if (old == null) { Field(S.odometerNow.t(u.distanceUnit), km, { km = it }, whole = true, hint = S.optional.t(), error = if (kmBad) S.numberWrong.t() else null); Line() }
-            Field(S.nominal.t(), ah, { ah = it }, number = true); Line()
-            Field(S.vin.t(), vin, { vin = cleanVin(it) }, capitals = true, hint = S.optional.t())
+            if (old == null) { Field(S.odometerNow.t(u.distanceUnit), km, { km = it }, whole = true, error = if (kmBad) S.numberWrong.t() else null); Line() }
+            if (old != null) { Field(S.nominal.t(), ah, { ah = it }, number = true); Line() }
+            Field(S.vin.t(), vin, { vin = cleanVin(it) }, capitals = true)
         }
         ColorGroup(color) { color = it }
     }
@@ -180,9 +181,9 @@ fun AdapterScreen(app: App, nav: Nav) {
     val valid = Regex("""(\d{1,3}\.){3}\d{1,3}""").matches(host) && port.toIntOrNull() in 1..65535
     fun keep() { if (valid) app.settings.update { it.copy(host = host, port = port.toInt()) } }
     Page(S.adapter.t(), { keep(); nav.back() }) {
-        Group { Txt(S.noAdapterFix.t(), modifier = Modifier.padding(16.dp)) }
+        Group(footer = S.adapterTestNote.t()) { Steps(S.noAdapterFix.t()) }
         Actions { MainButton(S.adapterTest.t(), enabled = valid) { keep(); withCar(app, nav) { app.link.testAdapter() } } }
-        Group(footer = S.addressNote.t()) { Field(S.address.t(), host, { host = it.trim() }, number = true, error = if (!valid) S.numberWrong.t() else null); Line(); Field(S.port.t(), port, { port = it.filter(Char::isDigit) }, whole = true) }
+        Fold(S.adapterAddress.t()) { Group(footer = S.addressNote.t()) { Field(S.address.t(), host, { host = it.trim() }, number = true, error = if (!valid) S.numberWrong.t() else null); Line(); Field(S.port.t(), port, { port = it.filter(Char::isDigit) }, whole = true) } }
     }
 }
 
@@ -230,8 +231,9 @@ fun CloudScreen(app: App, nav: Nav) {
     var ask by remember { mutableStateOf<DeviceInfo?>(null) }
     val garage = info?.getOrNull()
     Page(LocalPrefs.current.garageName.ifBlank { S.cloud.t() }, nav::back) {
-        Group { val (text, level) = syncText(app); Item(text, level = level); Line(); Item(S.syncNow.t(), titleColor = p.accent, chevron = false, onClick = { scope.launch { app.sync.run(); again++ } }) }
-        if (info?.isFailure == true || failed) Group { Item(S.offline.t(), level = Level.WATCH) }
+        val (text, level) = syncText(app)
+        Group { Item(text, level = level); Line(); Item(S.syncNow.t(), titleColor = p.accent, chevron = false, onClick = { scope.launch { app.sync.run(); again++ } }) }
+        if (failed || info?.isFailure == true && level == Level.OK) Group { Item(S.offline.t(), level = Level.WATCH) }
         Group(S.phones.t(), footer = if (invite != null) S.inviteNote.t() else null) {
             Rows(garage?.devices.orEmpty()) { d ->
                 val mine = d.id == garage?.thisDevice
@@ -258,24 +260,40 @@ fun AssistantsScreen(app: App, nav: Nav) {
     val scope = rememberCoroutineScope()
     var again by remember { mutableStateOf(0) }
     val info = garageInfo(app, again)
-    var code by rememberSaveable { mutableStateOf<String?>(null) }
-    var copied by remember { mutableStateOf(false) }
+    var url by rememberSaveable { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(0) }
     var failed by remember { mutableStateOf(false) }
-    val url = "${SERVER_URL}/mcp"
+    var ask by remember { mutableStateOf(false) }
+    val garage = info?.getOrNull()
+    // Kept on the screen: a browser lets a page copy only right at the tap, not after a request.
+    LaunchedEffect(garage) { if (garage != null) url = garage.link?.url }
+    fun tell(job: suspend () -> Unit) { scope.launch { failed = false; busy = true; try { job() } catch (e: IOException) { failed = true }; busy = false } }
     Page(S.assistants.t(), nav::back, subtitle = S.assistantsNote.t()) {
         if (info?.isFailure == true || failed) Group { Item(S.offline.t(), level = Level.WATCH) }
-        val list = info?.getOrNull()?.assistants.orEmpty()
-        if (list.isNotEmpty()) Group { Rows(list) { a -> Item(a.name, subtitle = S.connectedOn.t(u.date(a.connectedAt)), trailing = { BarButton(S.remove.t(), onClick = { scope.launch { try { app.cloud.removeAssistant(a.id); again++ } catch (e: IOException) { failed = true } } }) }) } }
-        Group("1. ${S.assistantStep1.t()}") {
-            SelectionContainer { Txt(url, Type.sub, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) }
-            Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) { BarButton((if (copied) S.copied else S.copy).t(), onClick = { device.copy(url); copied = true }) }
+        val link = url
+        Group(footer = S.linkWho.t()) {
+            Txt(S.askStep.t(), modifier = Modifier.padding(16.dp))
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (link == null) MainButton(S.linkMake.t(), enabled = info != null && !busy) { tell { url = app.cloud.makeLink().url } }
+                else {
+                    val message = "${S.linkMessage.t()}\n\n$link"
+                    MainButton((if (copied == 1) S.linkCopied else S.linkCopy).t()) { device.copy(message); copied = 1 }
+                    if (device.canShare) MainButton(S.linkShare.t(), quiet = true) { device.shareText(message) }
+                }
+            }
         }
-        Group("2. ${S.assistantStep2.t()}") { Txt(S.assistantStep2Note.t(), modifier = Modifier.padding(16.dp)) }
-        Group("3. ${S.assistantStep3.t()}", footer = S.assistantStep3Note.t()) {
-            code?.let { CodeBlock(it); Line() }
-            Item(S.getCode.t(), titleColor = LocalPalette.current.accent, chevron = false, onClick = { scope.launch { failed = false; try { code = app.cloud.code("mcp").code } catch (e: IOException) { failed = true } } })
+        if (link != null) Fold(S.connectFold.t()) {
+            Group(footer = S.connectNote.t()) { Steps(S.connectSteps.t()); Line(); Item((if (copied == 2) S.copied else S.copyAddress).t(), titleColor = LocalPalette.current.accent, chevron = false, onClick = { device.copy(link); copied = 2 }) }
+        }
+        val list = garage?.assistants.orEmpty()
+        if (list.isNotEmpty()) Group { Rows(list) { a -> Item(a.name, subtitle = S.connectedOn.t(u.date(a.connectedAt)), trailing = { BarButton(S.remove.t(), onClick = { tell { app.cloud.removeAssistant(a.id); again++ } }) }) } }
+        if (link != null) {
+            garage?.link?.usedAt?.let { Txt(S.linkUsed.t(u.dateTime(it)), Type.note, LocalPalette.current.dim, Modifier.padding(horizontal = 32.dp).padding(bottom = 12.dp)) }
+            Actions { MainButton(S.linkOff.t(), quiet = true, danger = true) { ask = true } }
         }
     }
+    if (ask) Confirm(S.linkOffAsk.t(), S.linkOffNote.t(), S.linkOff.t(), onDismiss = { ask = false }) { tell { app.cloud.dropLink(); url = null; copied = 0; again++ } }
 }
 
 @Composable
@@ -285,7 +303,7 @@ fun AboutScreen(nav: Nav, color: String) = Page(S.about.t(), nav::back) {
         Column { Txt(S.APP, Type.title); Txt(S.version.t(APP_VERSION), Type.sub, LocalPalette.current.dim) }
     }
     Group { Cartoon(color, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 14.dp)) }
-    Group(S.sources.t()) { Txt(S.sourcesText.t(), Type.sub, modifier = Modifier.padding(16.dp)) }
+    Fold(S.sources.t()) { Group { Txt(S.sourcesText.t(), Type.sub, modifier = Modifier.padding(16.dp)) } }
 }
 
 @Composable

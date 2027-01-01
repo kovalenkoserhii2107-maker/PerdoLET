@@ -31,6 +31,9 @@ external object Bridge {
     fun zoneOffset(at: Double): Double
     fun number(tag: String, v: Double, digits: Int): String
     fun date(tag: String, at: Double): String
+    fun day(tag: String, at: Double): String
+    fun canShare(): Boolean
+    fun shareText(text: String)
     fun time(tag: String, at: Double): String
     fun month(tag: String, at: Double): String
 

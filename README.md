@@ -34,6 +34,10 @@ To publish only the web version, run `tools/build-web.sh` and `tools/publish-web
 
 The signing key is not in this repository. A version signed with another key cannot be installed over the old one.
 
+## Assistants
+
+Settings, Assistants makes one secret link per garage, `/a/<token>`. Opened as a page (pasted into a chat with Claude, ChatGPT or Gemini) it explains how to read the data and shows it, without the VIN. Added to an assistant's settings, the same address is an MCP server without sign-in: it reads everything and can add records, but not change or delete them. Anyone who has the link can do this; the app can switch it off. `/mcp` is the same server with OAuth. What assistants are told is in `server/src/guide.ts`; keep its limits equal to `core/.../Assessment.kt`.
+
 ## What the app does to the car
 
 Checks only send read requests (services 01, 03, 07, 0A, 09, 19, 21, 22). Some control units answer only after a diagnostic session is opened (10), and the full check finds units with a harmless "are you there" request (3E). The one exception is clearing fault codes, which happens only after the button is pressed and confirmed, and only while the car is standing still.

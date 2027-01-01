@@ -1,6 +1,7 @@
 import {
   type Change, createCode, type Env, now, pullRecords, randomToken, recordFailure, sha256, spendCode, tooManyFailures, upsertRecords,
 } from './db';
+import { dropLink, getLink, makeLink } from './link';
 
 const MAX_BODY = 1_900_000; // D1 refuses a bound value over 2 MB
 const MAX_FILE = 3_000_000;
@@ -86,13 +87,13 @@ export async function handleApi(req: Request, env: Env, path: string): Promise<R
   }
 
   if (route === 'GET /v1/garage') {
-    const [g, devices, grants] = await Promise.all([
+    const [g, devices, grants, link] = await Promise.all([
       env.DB.prepare('SELECT name FROM garages WHERE id = ?1').bind(garage).first<{ name: string }>(),
       env.DB.prepare('SELECT id, name, last_seen AS lastSeen FROM devices WHERE garage_id = ?1 ORDER BY created_at').bind(garage).all(),
-      env.OAUTH_PROVIDER.listUserGrants(garage),
+      env.OAUTH_PROVIDER.listUserGrants(garage), getLink(env, garage),
     ]);
     return reply({
-      name: g?.name ?? '', thisDevice: device.id, devices: devices.results, mcpUrl: `${env.PUBLIC_ORIGIN}/mcp`,
+      name: g?.name ?? '', thisDevice: device.id, devices: devices.results, mcpUrl: `${env.PUBLIC_ORIGIN}/mcp`, link,
       assistants: grants.items.map((i) => ({ id: i.id, name: (i.metadata as { clientName?: string } | null)?.clientName ?? 'AI', connectedAt: i.createdAt * 1000 })),
     });
   }
@@ -102,6 +103,9 @@ export async function handleApi(req: Request, env: Env, path: string): Promise<R
     if (b?.kind !== 'device' && b?.kind !== 'mcp') return err(400, 'bad_kind');
     return reply(await createCode(env, garage, b.kind, b.kind === 'device' ? 24 * 3_600_000 : 30 * 60_000));
   }
+
+  if (route === 'POST /v1/link') return reply(await makeLink(env, garage));
+  if (route === 'DELETE /v1/link') { await dropLink(env, garage); return reply({ ok: true }); }
 
   const del = /^\/v1\/(devices|assistants)\/([A-Za-z0-9_-]{1,80})$/.exec(path);
   if (del && req.method === 'DELETE') {

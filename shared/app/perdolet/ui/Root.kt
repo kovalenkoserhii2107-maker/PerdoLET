@@ -105,7 +105,8 @@ fun Root(app: App, onLanguage: (Lang) -> Unit, start: List<Screen> = emptyList()
             }
             val holder = rememberSaveableStateHolder()
             BackHandler(nav.stack.isNotEmpty() && nav.stack.last() != Screen.Job) { nav.back() }
-            AnimatedContent(
+            // For the blink it takes to read the records, an empty screen is truer than “not checked yet”.
+            if (data.loaded) AnimatedContent(
                 nav.stack, Modifier.fillMaxSize(), label = "screens", contentKey = { it.size to it.lastOrNull() },
                 transitionSpec = {
                     val t = tween<androidx.compose.ui.unit.IntOffset>(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)

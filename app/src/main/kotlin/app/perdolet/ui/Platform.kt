@@ -63,6 +63,8 @@ class LocalFormat private constructor(tag: String) {
     private val locale = Locale.forLanguageTag(tag)
     fun number(v: Double, digits: Int): String = NumberFormat.getNumberInstance(locale).apply { minimumFractionDigits = 0; maximumFractionDigits = digits }.format(v)
     fun date(at: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(at))
+    /** Without the year, for dates nobody would mistake. */
+    fun day(at: Long): String = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMM"), locale).format(Date(at))
     fun time(at: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(at))
     fun month(at: Long): String = SimpleDateFormat("LLL", locale).format(Date(at))
     companion object { fun of(lang: Lang) = LocalFormat(when (lang) { Lang.RU -> "ru-UA"; Lang.UK -> "uk-UA"; Lang.EN -> "en-GB" }) }
@@ -85,6 +87,8 @@ class Device(private val context: Context) {
     fun openWifi() = context.startActivity(Intent(SystemSettings.ACTION_WIFI_SETTINGS))
     fun search(words: String) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(words)))) } }
     fun copy(text: String) = context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PerdoLET", text))
+    val canShare = true
+    fun shareText(text: String) = context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
     fun share(name: String, text: String) {
         val f = File(context.cacheDir, "shared").apply { mkdirs() }.resolve(name)
         f.writeText(text)

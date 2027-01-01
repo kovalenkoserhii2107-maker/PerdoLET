@@ -102,19 +102,19 @@ fun Onboarding(app: App, onLanguage: (Lang) -> Unit, startStep: Int = 0) {
             Spacer(Modifier.height(10.dp))
             MainButton(S.demoOpen.t(), quiet = true) { scope.launch { Demo.enter(app) } }
         }
-        1 -> Page(S.haveCode.t(), { step = 0 }) {
+        1 -> Page(S.cloudJoin.t(), { step = 0 }) {
             JoinForm(app) { scope.launch { openGarage() } }
         }
         2 -> Page(S.aboutCar.t(), { step = 0 }, subtitle = S.aboutCarNote.t()) {
             val bad = km.isNotBlank() && Units.parse(km) == null
-            Group(footer = S.vinHint.t()) {
+            Group(footer = S.vinShort.t()) {
                 Segmented(listOf(false to S.unitsKm.t(), true to S.unitsMi.t()), prefs.miles, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) { m -> app.settings.update { it.copy(miles = m) } }
                 Field(S.odometerNow.t(u.distanceUnit), km, { km = it }, whole = true, error = if (bad) S.numberWrong.t() else null); Line()
                 Field(S.carName.t(), name, { name = it }); Line(); Field(S.year.t(), year, { year = it.filter(Char::isDigit).take(4) }, whole = true); Line()
-                Field(S.vin.t(), vin, { vin = cleanVin(it) }, capitals = true, hint = S.optional.t())
+                Field(S.vin.t(), vin, { vin = cleanVin(it) }, capitals = true)
             }
             ColorGroup(color) { color = it }
-            Actions { MainButton((if (km.isBlank()) S.skip else S.next).t(), enabled = !bad) { step = 3 } }
+            Actions { MainButton((if (km.isBlank()) S.skip else S.next).t(), enabled = !bad, quiet = km.isBlank()) { step = 3 } }
         }
         3 -> Page(S.lastServices.t(), { step = 2 }, subtitle = S.lastServicesNote.t()) {
             Group {
@@ -123,15 +123,15 @@ fun Onboarding(app: App, onLanguage: (Lang) -> Unit, startStep: Int = 0) {
                         CheckItem(Labels.service(k).t(), k in open) { on -> open = if (on) open + k else open - k }
                         if (k in open) Column(Modifier.padding(start = 38.dp, bottom = 6.dp)) {
                             Field(S.monthsAgo.t(), ago[k].orEmpty(), { ago[k] = it }, number = true)
-                            Field(S.atMileage.t(u.distanceUnit), at[k].orEmpty(), { at[k] = it }, whole = true, hint = S.optional.t())
+                            Field(S.atMileage.t(u.distanceUnit), at[k].orEmpty(), { at[k] = it }, whole = true)
                         }
                     }
                 }
             }
-            Actions { MainButton((if (open.isEmpty()) S.skip else S.next).t()) { step = 4 } }
+            Actions { MainButton((if (open.isEmpty()) S.skip else S.next).t(), quiet = open.isEmpty()) { step = 4 } }
         }
-        else -> Page(S.knownIssues.t(), { step = 3 }, subtitle = S.knownIssuesNote.t()) {
-            Group { CheckItem(S.washerFault.t(), washer) { washer = it }; Line(); Field(S.otherIssue.t(), other, { other = it }, hint = S.optional.t()) }
+        else -> Page(S.knownIssues.t(), { step = 3 }) {
+            Group { CheckItem(S.washerFault.t(), washer) { washer = it }; Line(); Field(S.otherIssue.t(), other, { other = it }) }
             Actions { MainButton(S.start.t(), enabled = !saving) { finish() } }
         }
     }

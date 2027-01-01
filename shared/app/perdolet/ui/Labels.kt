@@ -5,7 +5,7 @@ import app.perdolet.core.*
 /** Names and plain explanations of everything that comes out of the car. */
 object Labels {
     fun system(s: CarSystem) = when (s) {
-        CarSystem.HYBRID -> T("Гибридная система", "Гібридна система", "Hybrid system")
+        CarSystem.HYBRID -> T("Батарея и гибрид", "Батарея й гібрид", "Battery and hybrid")
         CarSystem.ENGINE -> T("Двигатель", "Двигун", "Engine")
         CarSystem.MOTORS -> T("Электромоторы", "Електромотори", "Electric motors")
         CarSystem.AUX_BATTERY -> T("Аккумулятор 12 В", "Акумулятор 12 В", "12 V battery")
@@ -74,13 +74,13 @@ object Labels {
         r("hv_capacity_ah", h, "Ёмкость батареи", "Ємність батареї", "Battery capacity", 1, T("Это оценка самой машины. Она обновляется медленно и может немного меняться с температурой.", "Це оцінка самого авто. Вона оновлюється повільно й може трохи змінюватися з температурою.", "The car’s own estimate. It updates slowly and can shift a little with temperature."))
         r("hv_remaining_ah", h, "Осталось заряда", "Залишилося заряду", "Charge remaining", 1)
         r("hv_soc", h, "Заряд, реальный", "Заряд, реальний", "Charge, actual", 1); r("hv_soc_display", h, "Заряд на приборах", "Заряд на приладах", "Charge on the dashboard", 1)
-        r("cell_spread_mv", h, "Разброс ячеек", "Розкид комірок", "Cell gap", 0, T("Разница между самой сильной и самой слабой ячейкой. Растёт, когда одна из них стареет быстрее других.", "Різниця між найсильнішою та найслабшою коміркою. Зростає, коли одна з них старіє швидше за інші.", "The gap between the strongest and weakest cell. It grows when one ages faster than the rest."), T("до 20 мВ", "до 20 мВ", "up to 20 mV"))
+        r("cell_spread_mv", h, "Разница между ячейками", "Різниця між комірками", "Gap between cells", 0, T("Разница между самой сильной и самой слабой ячейкой. Растёт, когда одна из них стареет быстрее других.", "Різниця між найсильнішою та найслабшою коміркою. Зростає, коли одна з них старіє швидше за інші.", "The gap between the strongest and weakest cell. It grows when one ages faster than the rest."), T("до 20 мВ", "до 20 мВ", "up to 20 mV"))
         r("cell_max", h, "Самая сильная ячейка", "Найсильніша комірка", "Strongest cell", 3); r("cell_min", h, "Самая слабая ячейка", "Найслабша комірка", "Weakest cell", 3); r("cell_avg", h, "Среднее по ячейкам", "Середнє по комірках", "Cell average", 3)
         r("cell_max_id", h, "Номер сильной ячейки", "Номер сильної комірки", "Strongest cell number"); r("cell_min_id", h, "Номер слабой ячейки", "Номер слабкої комірки", "Weakest cell number")
         r("hv_voltage", h, "Напряжение батареи", "Напруга батареї", "Battery voltage", 1); r("hv_temp_max", h, "Батарея, самая тёплая точка", "Батарея, найтепліша точка", "Battery, warmest point"); r("hv_temp_min", h, "Батарея, самая холодная точка", "Батарея, найхолодніша точка", "Battery, coldest point")
         r("cell_resistance_max", h, "Сопротивление ячейки, наибольшее", "Опір комірки, найбільший", "Cell resistance, highest", 1, T("Чем ниже, тем легче батарея отдаёт мощность. Полезно сравнивать со своими прошлыми проверками при похожей температуре.", "Що нижчий, то легше батарея віддає потужність. Корисно порівнювати зі своїми минулими перевірками за схожої температури.", "The lower it is, the easier the battery gives power. Compare it with your earlier checks at a similar temperature."))
         r("cell_resistance_min", h, "Сопротивление ячейки, наименьшее", "Опір комірки, найменший", "Cell resistance, lowest", 1)
-        r("hv_max_charge_kw", h, "Может принять", "Може прийняти", "Can accept", 1); r("hv_max_output_kw", h, "Может отдать", "Може віддати", "Can deliver", 1, T("Предел, который машина сама разрешает батарее сейчас. В мороз и при низком заряде он ниже.", "Межа, яку авто саме дозволяє батареї зараз. У мороз і за низького заряду вона нижча.", "The limit the car allows the battery right now. It drops in the cold and at low charge."))
+        r("hv_max_charge_kw", h, "Предел зарядки", "Межа заряджання", "Charging limit", 1); r("hv_max_output_kw", h, "Доступная мощность", "Доступна потужність", "Available power", 1, T("Предел, который машина сама разрешает батарее сейчас. В мороз и при низком заряде он ниже.", "Межа, яку авто саме дозволяє батареї зараз. У мороз і за низького заряду вона нижча.", "The limit the car allows the battery right now. It drops in the cold and at low charge."))
         r("hv_fan", h, "Вентилятор батареи", "Вентилятор батареї", "Battery fan"); r("charges_110v", h, "Зарядок от 110 В", "Заряджань від 110 В", "Charges at 110 V"); r("charges_220v", h, "Зарядок от 220 В", "Заряджань від 220 В", "Charges at 220 V")
         r("climate_current", h, "Ток климата", "Струм клімату", "Climate current", 1); r("climate_voltage", h, "Напряжение климата", "Напруга клімату", "Climate voltage", 0)
         r("aux_voltage", CarSystem.AUX_BATTERY, "Напряжение 12 В", "Напруга 12 В", "12 V voltage", 1, T("Измерено в диагностическом разъёме. Выше 13 В значит, что аккумулятор сейчас заряжается. Чтобы оценить сам аккумулятор, нужна машина, простоявшая ночь.", "Виміряно в діагностичному роз’ємі. Понад 13 В означає, що акумулятор зараз заряджається. Щоб оцінити сам акумулятор, потрібне авто, яке простояло ніч.", "Measured at the diagnostic socket. Above 13 V the battery is being charged. To judge the battery itself, measure after a night’s rest."), T("12,3–15,2 В", "12,3–15,2 В", "12.3–15.2 V"))
@@ -105,6 +105,12 @@ object Labels {
     /** What matters most comes first. */
     fun order(id: String) = positions[id] ?: 999
     fun knows(id: String) = id in readings
+    /** Readings that say something to an ordinary owner; the rest are one tap away. */
+    fun plain(id: String) = id in PLAIN || id.startsWith("tyre_") && !id.startsWith("tyre_temp")
+    private val PLAIN = setOf(
+        "hv_soh", "hv_capacity_ah", "hv_soc_display", "cell_spread_mv", "hv_temp_max", "aux_voltage", "mil", "coolant", "fuel_level", "distance_since_clear", "ambient_temp", "cabin_temp",
+        "front_motor_coolant", "rear_motor_coolant", "front_motor_coil", "service_in_km", "service_in_months", "fuel_dash",
+    )
 
     fun finding(key: String): T = when (key) {
         "all_good" -> T("Отклонений за поездку не замечено", "Відхилень за поїздку не помічено", "Nothing unusual during the drive")

@@ -1,23 +1,20 @@
 {
   "ru": [
-    "Надёжнее читает машину: переспрашивает, если ответ потерялся, и продолжает, если адаптер перезагрузился",
-    "Умеет собирать длинные ответы батареи и с дешёвыми адаптерами",
-    "Проверка адаптера отличает брак от молчащей батареи",
-    "Давление в шинах ищет в двух блоках",
-    "Полная проверка сначала слушает машину и не трогает её собственные сообщения"
+    "Экраны стали проще: меньше текста, понятные слова, технические цифры убраны под «Все показатели»",
+    "Ассистенту достаточно одной ссылки: вставьте её в чат Claude, ChatGPT или Gemini, и он прочитает данные машины",
+    "Подсказки по ремонту разбиты на шаги, а поля форм стали чище",
+    "Длинные списки открываются частями и не замедляют приложение"
   ],
   "uk": [
-    "Надійніше читає авто: перепитує, якщо відповідь загубилася, і продовжує, якщо адаптер перезавантажився",
-    "Уміє збирати довгі відповіді батареї і з дешевими адаптерами",
-    "Перевірка адаптера відрізняє брак від мовчазної батареї",
-    "Тиск у шинах шукає у двох блоках",
-    "Повна перевірка спершу слухає авто і не чіпає його власних повідомлень"
+    "Екрани стали простішими: менше тексту, зрозумілі слова, технічні цифри прибрано під «Усі показники»",
+    "Асистенту досить одного посилання: вставте його в чат Claude, ChatGPT або Gemini, і він прочитає дані авто",
+    "Підказки з ремонту розбито на кроки, а поля форм стали чистішими",
+    "Довгі списки відкриваються частинами й не сповільнюють застосунок"
   ],
   "en": [
-    "Reads the car more reliably: asks again when a reply is lost and carries on if the adapter restarts",
-    "Can collect the battery’s long replies with cheap adapters too",
-    "The adapter test tells a faulty adapter from a silent battery",
-    "Looks for tyre pressure in two control units",
-    "The full check listens first and leaves the car’s own messages alone"
+    "Simpler screens: less text, plain words, technical numbers moved under “All readings”",
+    "One link is enough for an assistant: paste it into a chat with Claude, ChatGPT or Gemini and it reads the car’s data",
+    "Repair tips are split into steps and form fields are cleaner",
+    "Long lists open in parts and no longer slow the app down"
   ]
 }

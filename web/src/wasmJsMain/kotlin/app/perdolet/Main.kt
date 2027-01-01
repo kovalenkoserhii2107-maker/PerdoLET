@@ -10,16 +10,22 @@ import androidx.compose.ui.window.ComposeViewport
 import app.perdolet.data.Db
 import app.perdolet.data.RecordDao
 import app.perdolet.ui.AppTheme
+import app.perdolet.ui.OUR_COLOR
 import app.perdolet.ui.Root
+import app.perdolet.ui.loadCar
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     MainScope().launch {
         Bridge.ready.done()
         val app = App(Db(RecordDao.load()))
+        // The car is the first thing on the first screen, so it is read before the screen shows, or a moment later on a slow line.
+        withTimeoutOrNull(900) { loadCar(app.garage.data.first { it.loaded }.vehicle?.value?.color?.ifEmpty { null } ?: OUR_COLOR) }
         ComposeViewport("app") {
             val prefs by app.settings.flow.collectAsState()
             val dark = isSystemInDarkTheme()

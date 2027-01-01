@@ -190,6 +190,7 @@
     zoneOffset: (at) => -new Date(at).getTimezoneOffset() * 60_000,
     number: (tag, v, digits) => format(`n${tag}${digits}`, () => new Intl.NumberFormat(tag, { maximumFractionDigits: digits, useGrouping: 'always' })).format(v),
     date: (tag, at) => format(`d${tag}`, () => new Intl.DateTimeFormat(tag, { dateStyle: 'medium' })).format(at),
+    day: (tag, at) => format(`s${tag}`, () => new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' })).format(at),
     time: (tag, at) => format(`t${tag}`, () => new Intl.DateTimeFormat(tag, { timeStyle: 'short' })).format(at),
     month: (tag, at) => format(`m${tag}`, () => new Intl.DateTimeFormat(tag, { month: 'short' })).format(at),
 
@@ -200,6 +201,8 @@
     awake: (on) => { awake = on; if (on) keep(); else lock?.release(); },
     search: (words) => { globalThis.open(`https://www.google.com/search?q=${encodeURIComponent(words)}`, "_blank", "noopener"); },
     copy: (text) => { navigator.clipboard?.writeText(text).catch(() => {}); },
+    canShare: () => !!navigator.share,
+    shareText: (text) => { navigator.share({ text }).catch(() => {}); },
     share: (name, text) => {
       const file = new File([text], name, { type: 'text/plain' });
       if (navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }

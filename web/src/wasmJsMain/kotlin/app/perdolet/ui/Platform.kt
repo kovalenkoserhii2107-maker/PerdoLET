@@ -40,6 +40,7 @@ fun zoneOffsetMs(at: Long): Long = Bridge.zoneOffset(at.toDouble()).toLong()
 class LocalFormat private constructor(private val tag: String) {
     fun number(v: Double, digits: Int): String = Bridge.number(tag, v, digits)
     fun date(at: Long): String = Bridge.date(tag, at.toDouble())
+    fun day(at: Long): String = Bridge.day(tag, at.toDouble())
     fun time(at: Long): String = Bridge.time(tag, at.toDouble())
     fun month(at: Long): String = Bridge.month(tag, at.toDouble())
     companion object { fun of(lang: Lang) = LocalFormat(when (lang) { Lang.RU -> "ru-UA"; Lang.UK -> "uk-UA"; Lang.EN -> "en-GB" }) }
@@ -63,11 +64,14 @@ private object Back {
 private val logo by lazy { BitmapPainter(Base64.decode(Bridge.text("icons/icon-192.png")).decodeToImageBitmap()) }
 @Composable fun logoPainter(): Painter = logo
 
-private val cars = mutableStateMapOf<String, Painter>()
+private val carFiles = mutableStateMapOf<String, ByteArray>()
+private val cars = HashMap<String, Painter>()
+/** Only reads the file: pictures can be unpacked no sooner than Compose has started. */
+suspend fun loadCar(color: String) { if (color !in carFiles) runCatching { carFiles[color] = Base64.decode(Bridge.binary("car_$color.webp").text()) } }
 /** Null for the moment it takes to read the picture. */
 @Composable fun carPainter(color: String): Painter? {
-    LaunchedEffect(color) { if (color !in cars) runCatching { cars[color] = BitmapPainter(Base64.decode(Bridge.binary("car_$color.webp").text()).decodeToImageBitmap()) } }
-    return cars[color]
+    LaunchedEffect(color) { loadCar(color) }
+    return carFiles[color]?.let { file -> cars.getOrPut(color) { BitmapPainter(file.decodeToImageBitmap()) } }
 }
 @Composable fun calmMotion(): Boolean = remember { Bridge.calm() }
 @Composable fun KeepAwake() = DisposableEffect(Unit) { Bridge.awake(true); onDispose { Bridge.awake(false) } }
@@ -78,6 +82,8 @@ private val strip = mutableStateOf(0.0).also { s -> Bridge.onInset { s.value = i
 @Composable fun safeScreen(): PaddingValues = PaddingValues(bottom = strip.value.dp)
 
 class Device {
+    val canShare = Bridge.canShare()
+    fun shareText(text: String) = Bridge.shareText(text)
     fun openWifi() = Unit
     fun search(words: String) = Bridge.search(words)
     fun copy(text: String) = Bridge.copy(text)

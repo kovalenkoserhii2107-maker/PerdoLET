@@ -81,12 +81,11 @@ fun niceTicks(min: Double, max: Double, count: Int = 3): List<Double> {
 @Composable
 fun LineChart(series: List<Series>, xLabel: (Double) -> String, yLabel: (Double) -> String, modifier: Modifier = Modifier, zero: Boolean = false, height: Int = 170, dots: Boolean = false, tickLabel: (Double) -> String = yLabel) {
     val p = LocalPalette.current
-    val all = series.flatMap { it.points }
+    val all = remember(series) { series.flatMap { it.points } }
     if (all.isEmpty()) return
-    val x0 = all.minOf { it.first }; val x1 = all.maxOf { it.first }
+    val x0 = remember(all) { all.minOf { it.first } }; val x1 = remember(all) { all.maxOf { it.first } }
     val ticks = remember(series) { niceTicks(if (zero) minOf(0.0, all.minOf { it.second }) else all.minOf { it.second }, all.maxOf { it.second }) }
     var at by remember(series) { mutableStateOf<Float?>(null) }
-    var table by remember { mutableStateOf(false) }
     var plot by remember { mutableStateOf(0f) }
     val measurer = rememberTextMeasurer()
     val style = Type.note.copy(color = p.dim)
@@ -136,19 +135,13 @@ fun LineChart(series: List<Series>, xLabel: (Double) -> String, yLabel: (Double)
                 series.forEachIndexed { i, s -> s.points.minByOrNull { abs(it.first - picked) }?.let { drawCircle(p.card, 7.dp.toPx(), Offset(px(it.first), py(it.second))); drawCircle(p.series[i], 5.dp.toPx(), Offset(px(it.first), py(it.second))) } }
             }
         }
-        TableToggle(table) { table = !table }
-        if (table) {
-            val rows = longest.points.let { pts -> if (pts.size <= 12) pts else List(12) { pts[it * (pts.size - 1) / 11] } }
-            TableRow(listOf("") + series.map { it.name }, head = true)
-            rows.forEach { (x, _) -> TableRow(listOf(xLabel(x)) + series.map { s -> s.points.minByOrNull { abs(it.first - x) }?.let { yLabel(it.second) } ?: "" }) }
-        }
     }
 }
 
-@Composable private fun TableToggle(open: Boolean, onClick: () -> Unit) = Row(Modifier.padding(top = 4.dp).offset(x = (-10).dp)) { BarButton((if (open) S.chartHide else S.chartTable).t(), onClick = onClick) }
+@Composable private fun TableToggle(open: Boolean, onClick: () -> Unit) = Row(Modifier.padding(top = 4.dp).offset(x = (-10).dp)) { BarButton((if (open) S.chartHide else S.cellNumbers).t(), onClick = onClick) }
 
-@Composable private fun TableRow(cells: List<String>, head: Boolean = false) = Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-    cells.forEach { Txt(it, Type.note, if (head) LocalPalette.current.dim else LocalPalette.current.ink, Modifier.weight(1f), lines = 1) }
+@Composable private fun TableRow(cells: List<String>) = Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    cells.forEach { Txt(it, Type.note, LocalPalette.current.ink, Modifier.weight(1f), lines = 1) }
 }
 
 /** The battery as a map: even cells are pale, the ones that stand out are solid. Words first, numbers on a tap. */

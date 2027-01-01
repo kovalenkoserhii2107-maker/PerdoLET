@@ -39,7 +39,7 @@ fun FaultsScreen(app: App, nav: Nav, data: CarData) {
             if (data.openFaults.any { it.value.code != null }) MainButton(S.clearCodes.t(), quiet = true, danger = true) { ask = true }
         }
         val fixed = data.faults.filter { it.value.status == "resolved" }
-        if (fixed.isNotEmpty()) Group(S.faultResolved.t()) { Rows(fixed, 52.dp) { f -> Item(faultTitle(f.value), subtitle = listOfNotNull(f.value.code, u.date(f.value.lastSeenAt ?: f.value.at)).joinToString(", "), level = Level.OK, onClick = { nav.push(Screen.FaultView(f.id)) }) } }
+        if (fixed.isNotEmpty()) Group(S.faultResolved.t()) { LongRows(fixed, 52.dp) { f -> Item(faultTitle(f.value), subtitle = listOfNotNull(f.value.code, u.date(f.value.lastSeenAt ?: f.value.at)).joinToString(", "), level = Level.OK, onClick = { nav.push(Screen.FaultView(f.id)) }) } }
     }
     if (ask) Confirm(S.clearAsk.t(), S.clearNote.t(), S.clearGo.t(), onDismiss = { ask = false }) { withCar(app, nav) { app.link.clearCodes(data.openFaults.mapNotNull { it.value.ecu }.toSet()) } }
 }
@@ -61,7 +61,7 @@ fun FaultScreen(app: App, nav: Nav, data: CarData, id: String) {
         }
         val text = f.code?.let { Codes.describe(it, f.ecu) }
         val steps = if (f.guide == "washer") Codes.washer.t() else text?.advice?.t()
-        if (steps != null) Group(S.whatToDo.t()) { Txt(steps, modifier = Modifier.padding(16.dp)) }
+        if (steps != null) Group(S.whatToDo.t()) { Steps(steps) }
         if (!f.notes.isNullOrBlank()) Group(S.notes.t()) { Txt(f.notes!!, modifier = Modifier.padding(16.dp)) }
         Group {
             val rows = listOfNotNull(
@@ -90,7 +90,7 @@ fun FaultEditScreen(app: App, nav: Nav, data: CarData, id: String?) {
     var title by rememberSaveable { mutableStateOf(old?.title.orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(old?.notes.orEmpty()) }
     val now = nowMs()
-    Form((if (old == null) S.addFault else S.edit).t(), nav, title.isNotBlank(), {
+    Form((if (old == null) S.addFault else S.editFault).t(), nav, title.isNotBlank(), {
         scope.launch {
             val f = (old ?: Fault(at = now, firstSeenAt = now, manual = true)).copy(title = title.trim(), notes = notes.trim().ifEmpty { null })
             if (id == null) app.garage.save(Kind.FAULT, f) else app.garage.save(Kind.FAULT, f, id)

@@ -77,7 +77,7 @@ class Flows : Screens(Lang.RU, false) {
     @Test fun checkFromTheMainScreen() {
         open()
         tap("Проверить машину")
-        see("Состояние 83 из 100"); see("Найденные коды")
+        see("Состояние 83 из 100"); see("Ошибки")
         rule.onNodeWithText("Назад").performClick()
         see("Проверить машину")
         org.junit.Assert.assertEquals(9, app.garage.data.value.scans.size)

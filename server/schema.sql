@@ -40,3 +40,10 @@ CREATE TABLE IF NOT EXISTS records (
 );
 CREATE INDEX IF NOT EXISTS records_rev ON records (garage_id, rev);
 CREATE INDEX IF NOT EXISTS records_type ON records (garage_id, type, updated_at);
+-- One secret link per garage for assistants: opened as a page it explains and shows the data, added as a connector it is an MCP server.
+CREATE TABLE IF NOT EXISTS links (
+  garage_id TEXT PRIMARY KEY REFERENCES garages(id),
+  token TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  used_at INTEGER
+);

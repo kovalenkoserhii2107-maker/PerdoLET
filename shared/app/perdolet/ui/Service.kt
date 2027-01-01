@@ -53,7 +53,7 @@ fun ServiceTab(app: App, nav: Nav, data: CarData) {
         Segmented(listOf(0 to S.plan.t(), 1 to S.journal.t(), 2 to S.expenses.t()), tab, Modifier.padding(horizontal = 16.dp).padding(bottom = 22.dp)) { tab = it }
         when (tab) {
             0 -> {
-                val plan = data.plan(nowMs())
+                val plan = remember(data) { data.plan(nowMs()) }
                 val due = plan.filter { it.status == ServiceStatus.OVERDUE || it.status == ServiceStatus.SOON }
                 val fine = plan.filter { it.status == ServiceStatus.OK }
                 val unknown = plan.filter { it.status == ServiceStatus.UNKNOWN }
@@ -66,7 +66,7 @@ fun ServiceTab(app: App, nav: Nav, data: CarData) {
             }
             1 -> Group {
                 if (data.services.isEmpty()) Empty(S.journalEmpty.t())
-                Rows(data.services) { s ->
+                LongRows(data.services) { s ->
                     Item(serviceTitle(s.value, data), subtitle = listOfNotNull(u.date(s.value.at), s.value.km?.let { u.distance(it) }, s.value.place).joinToString(", "), value = s.value.cost?.let { u.money(it, s.value.currency ?: "UAH") }, onClick = { nav.push(Screen.ServiceEdit(s.id)) })
                 }
             }
@@ -97,7 +97,7 @@ private fun Expenses(nav: Nav, data: CarData) {
     }
     val parts = year.filter { it.currency == main }.groupBy { it.category }.mapValues { e -> e.value.sumOf { it.amount } }.entries.sortedByDescending { it.value }
     if (parts.size > 1) Group(S.thisYear.t()) { Rows(parts) { (c, v) -> Item(Labels.category(c).t(), value = u.money(v, main), below = { Progress((v / parts.first().value).toFloat(), LocalPalette.current.accent, Modifier.padding(top = 8.dp)) }) } }
-    Group(S.history.t()) { Rows(all.take(200)) { s -> Item(Labels.category(s.category).t(), subtitle = listOfNotNull(u.date(s.at), s.title?.takeIf { it.isNotBlank() }).joinToString(", "), value = u.money(s.amount, s.currency), onClick = { nav.push(s.open) }) } }
+    Group(S.history.t()) { LongRows(all) { s -> Item(Labels.category(s.category).t(), subtitle = listOfNotNull(u.date(s.at), s.title?.takeIf { it.isNotBlank() }).joinToString(", "), value = u.money(s.amount, s.currency), onClick = { nav.push(s.open) }) } }
 }
 
 @Composable
@@ -129,7 +129,7 @@ fun ServiceItemScreen(app: App, nav: Nav, data: CarData, key: String) {
             SwitchItem(S.trackItem.t(), i.enabled) { on -> scope.launch { app.garage.save(Kind.SERVICE_ITEM, i.copy(enabled = on), item.id) } }
         }
         val done = data.services.filter { key in it.value.items }
-        if (done.isNotEmpty()) Group(S.history.t()) { Rows(done) { s -> Item(u.date(s.value.at), subtitle = s.value.km?.let { u.distance(it) }, value = s.value.cost?.let { u.money(it, s.value.currency ?: "UAH") }, onClick = { nav.push(Screen.ServiceEdit(s.id)) }) } }
+        if (done.isNotEmpty()) Group(S.history.t()) { LongRows(done) { s -> Item(u.date(s.value.at), subtitle = s.value.km?.let { u.distance(it) }, value = s.value.cost?.let { u.money(it, s.value.currency ?: "UAH") }, onClick = { nav.push(Screen.ServiceEdit(s.id)) }) } }
         if (i.custom) Actions { MainButton(S.delete.t(), quiet = true, danger = true) { scope.launch { app.garage.delete(item.id) }; nav.back() } }
     }
 }
@@ -166,7 +166,7 @@ fun ServiceEditScreen(app: App, nav: Nav, data: CarData, id: String?, key: Strin
     var photos by rememberSaveable { mutableStateOf(old?.photos.orEmpty()) }
     var ask by remember { mutableStateOf(false) }
     val kmBad = km.isNotBlank() && Units.parse(km) == null; val costBad = cost.isNotBlank() && Units.parse(cost) == null
-    Form((if (old == null) S.addService else S.edit).t(), nav, (items.isNotEmpty() || title.isNotBlank()) && !kmBad && !costBad, {
+    Form((if (old == null) S.addService else S.editService).t(), nav, (items.isNotEmpty() || title.isNotBlank()) && !kmBad && !costBad, {
         val r = ServiceRecord(at, Units.parse(km)?.let { u.toKm(it) }, items, title.trim().ifEmpty { null }, Units.parse(cost), currency, place.trim().ifEmpty { null }, notes.trim().ifEmpty { null }, photos)
         app.scope.launch {
             if (id == null) app.garage.save(Kind.SERVICE_RECORD, r) else app.garage.save(Kind.SERVICE_RECORD, r, id)
@@ -177,12 +177,12 @@ fun ServiceEditScreen(app: App, nav: Nav, data: CarData, id: String?, key: Strin
     }) {
         Group(footer = if (items.isEmpty() && title.isBlank()) S.itemsRequired.t() else null) {
             DateField(S.date.t(), at) { at = it }; Line(); Field("${S.mileage.t()}, ${u.distanceUnit}", km, { km = it }, whole = true, error = if (kmBad) S.numberWrong.t() else null); Line()
-            Field(S.otherWork.t(), title, { title = it }, hint = S.optional.t())
+            Field(S.otherWork.t(), title, { title = it })
         }
         Group(S.whatDone.t()) { Rows(data.serviceItems.map { it.value }.sortedByDescending { it.key in listOfNotNull(key) || it.enabled }, 54.dp) { s -> CheckItem(Labels.service(s.key, s.title).t(), s.key in items) { on -> items = if (on) items + s.key else items - s.key } } }
-        Group(S.cost.t()) {
-            Field(S.cost.t(), cost, { cost = it }, number = true, hint = S.optional.t(), error = if (costBad) S.amountRequired.t() else null); Line()
-            CurrencyRow(currency) { currency = it }; Line(); Field(S.place.t(), place, { place = it }, hint = S.optional.t()); Line(); Field(S.notes.t(), notes, { notes = it }, multiline = true, hint = S.optional.t())
+        Group {
+            Field(S.cost.t(), cost, { cost = it }, number = true, error = if (costBad) S.amountRequired.t() else null); Line()
+            CurrencyRow(currency) { currency = it }; Line(); Field(S.place.t(), place, { place = it }); Line(); Field(S.notes.t(), notes, { notes = it }, multiline = true)
         }
         PhotosGroup(app, photos) { photos = it }
         if (id != null) Actions { MainButton(S.delete.t(), quiet = true, danger = true) { ask = true } }
@@ -215,7 +215,7 @@ fun ExpenseEditScreen(app: App, nav: Nav, data: CarData, id: String?) {
     var ask by remember { mutableStateOf(false) }
     val amountBad = amount.isNotBlank() && Units.parse(amount) == null
     val extraBad = listOf(km, liters, kwh).any { it.isNotBlank() && Units.parse(it) == null }
-    Form((if (old == null) S.addExpense else S.edit).t(), nav, Units.parse(amount) != null && !extraBad, {
+    Form((if (old == null) S.addExpense else S.editExpense).t(), nav, Units.parse(amount) != null && !extraBad, {
         val e = Expense(at, category, Units.parse(amount)!!, currency, Units.parse(km)?.let { u.toKm(it) }, Units.parse(liters).takeIf { category == "fuel" }, Units.parse(kwh).takeIf { category == "charging" }, notes.trim().ifEmpty { null }, photos)
         app.scope.launch {
             if (id == null) app.garage.save(Kind.EXPENSE, e) else app.garage.save(Kind.EXPENSE, e, id)
@@ -232,9 +232,9 @@ fun ExpenseEditScreen(app: App, nav: Nav, data: CarData, id: String?) {
         Group {
             Field(S.amount.t(), amount, { amount = it }, number = true, error = if (amountBad) S.amountRequired.t() else null); Line(); CurrencyRow(currency) { currency = it }; Line()
             DateField(S.date.t(), at) { at = it }
-            if (category == "fuel") { Line(); Field(S.liters.t(), liters, { liters = it }, number = true, hint = S.optional.t()) }
-            if (category == "charging") { Line(); Field(S.kwhField.t(), kwh, { kwh = it }, number = true, hint = S.optional.t()) }
-            Line(); Field("${S.mileage.t()}, ${u.distanceUnit}", km, { km = it }, whole = true, hint = S.optional.t()); Line(); Field(S.notes.t(), notes, { notes = it }, multiline = true, hint = S.optional.t())
+            if (category == "fuel") { Line(); Field(S.liters.t(), liters, { liters = it }, number = true) }
+            if (category == "charging") { Line(); Field(S.kwhField.t(), kwh, { kwh = it }, number = true) }
+            Line(); Field("${S.mileage.t()}, ${u.distanceUnit}", km, { km = it }, whole = true); Line(); Field(S.notes.t(), notes, { notes = it }, multiline = true)
         }
         PhotosGroup(app, photos) { photos = it }
         if (id != null) Actions { MainButton(S.delete.t(), quiet = true, danger = true) { ask = true } }
@@ -277,6 +277,6 @@ fun OdometerScreen(app: App, nav: Nav, data: CarData) {
     Form(S.mileage.t(), nav, v != null && v > 0, { app.scope.launch { app.garage.addOdometer(u.toKm(v!!), "manual") }; nav.back() }) {
         Group { Field(S.odometerNow.t(u.distanceUnit), km, { km = it }, whole = true, hint = u.kmText(data.km), error = if (km.isNotBlank() && v == null) S.numberWrong.t() else null) }
         if (data.odometer.size > 1) Group(S.history.t()) { LineChart(listOf(Series(S.mileage.t(), data.odometer.map { it.value.at.toDouble() to it.value.km }.reversed())), { u.date(it.toLong()) }, { u.distance(it) }, dots = data.odometer.size < 25, tickLabel = { u.number(u.fromKm(it)) }) }
-        Group { Rows(data.odometer.take(20)) { o -> Item(u.distance(o.value.km), value = u.date(o.value.at), onClick = null, trailing = { BarIcon(Ic.cross, S.delete.t()) { ask = o.id } }) } }
+        Group { LongRows(data.odometer, step = 15) { o -> Item(u.distance(o.value.km), value = u.date(o.value.at), onClick = null, trailing = { BarIcon(Ic.cross, S.delete.t()) { ask = o.id } }) } }
     }
 }

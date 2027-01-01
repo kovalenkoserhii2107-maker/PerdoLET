@@ -1,5 +1,6 @@
 package app.perdolet.ui
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,9 +35,9 @@ fun Overview(app: App, nav: Nav, data: CarData) {
     val u = units()
     val prefs = LocalPrefs.current
     val scope = rememberCoroutineScope()
-    val systems = data.systems()
+    val systems = remember(data) { data.systems() }
     val levels = systems.mapValues { it.value.first.level }
-    val plan = data.plan(nowMs())
+    val plan = remember(data) { data.plan(nowMs()) }
     val due = plan.filter { it.status == ServiceStatus.OVERDUE || it.status == ServiceStatus.SOON }
     val worst = (levels.values + data.openFaults.map { faultLevel(it.value) } + due.filter { it.status == ServiceStatus.OVERDUE }.map { Level.WATCH }).maxOrNull()
     val lastFull = data.scans.firstOrNull { it.value.score != null }
@@ -55,11 +56,21 @@ fun Overview(app: App, nav: Nav, data: CarData) {
                 Type.sub, p.dim, Modifier.padding(top = 3.dp, bottom = 10.dp),
             )
             CarPicture(data.vehicle?.value?.color.orEmpty(), Modifier.padding(vertical = 4.dp), levels) { nav.push(Screen.SystemView(it)) }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Txt(S.tapPart.t(), Type.note, p.dim, Modifier.weight(1f))
-            }
+            if (systems.isNotEmpty()) Txt(S.tapPart.t(), Type.note, p.dim, Modifier.padding(top = 8.dp))
         }
         Actions { MainButton(S.checkCar.t()) { startCheck(app, nav, CheckKind.QUICK) } }
+
+        val reasons = systems.values.flatMap { (s, _) -> s.reasons.filter { it.startsWith("reading:") }.map { it.removePrefix("reading:") } }
+        if (data.openFaults.isNotEmpty() || reasons.isNotEmpty()) Group(S.attention.t()) {
+            val rows = buildList<@Composable () -> Unit> {
+                data.openFaults.sortedByDescending { faultLevel(it.value) }.take(4).forEach { f ->
+                    add { Item(faultTitle(f.value), level = faultLevel(f.value), onClick = { nav.push(Screen.FaultView(f.id)) }) }
+                }
+                reasons.distinct().forEach { id -> data.latest(id)?.let { (r, _) -> add { Item(readingName(id), value = u.reading(id, r.value, r.unit), level = r.level, onClick = { nav.push(Screen.ReadingView(id)) }) } } }
+            }
+            Rows(rows) { it() }
+            if (data.openFaults.size > 4) { Line(); Item(S.showAll.t(), titleColor = p.accent, onClick = { nav.push(Screen.Faults) }) }
+        }
 
         val advice = data.advice.filter { it.value.status == "new" }
         if (advice.isNotEmpty()) Group(S.adviceTitle.t()) {
@@ -78,29 +89,16 @@ fun Overview(app: App, nav: Nav, data: CarData) {
             }
         }
 
-        val reasons = systems.values.flatMap { (s, _) -> s.reasons.filter { it.startsWith("reading:") }.map { it.removePrefix("reading:") } }
-        if (data.openFaults.isNotEmpty() || reasons.isNotEmpty()) Group(S.attention.t()) {
-            val rows = buildList<@Composable () -> Unit> {
-                data.openFaults.sortedByDescending { faultLevel(it.value) }.take(4).forEach { f ->
-                    add { Item(faultTitle(f.value), subtitle = listOfNotNull(f.value.code, f.value.ecu?.let { Labels.unit(it).t() }).joinToString(", ").ifEmpty { null }, level = faultLevel(f.value), onClick = { nav.push(Screen.FaultView(f.id)) }) }
-                }
-                reasons.distinct().forEach { id -> data.latest(id)?.let { (r, _) -> add { Item(readingName(id), value = u.reading(id, r.value, r.unit), level = r.level, onClick = { nav.push(Screen.ReadingView(id)) }) } } }
-            }
-            Rows(rows) { it() }
-            if (data.openFaults.size > 4) { Line(); Item(S.showAll.t(), titleColor = p.accent, onClick = { nav.push(Screen.Faults) }) }
-        }
-
         data.latest("hv_soh")?.let { (soh, _) ->
             Group(S.batteryHealth.t()) {
                 Column(Modifier.fillMaxWidth().clickable { nav.push(Screen.ReadingView("hv_soh")) }.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Txt("${u.number(soh.value)} %", Type.figure, modifier = Modifier.weight(1f))
-                        data.latest("hv_capacity_ah")?.let { (c, _) -> Txt(S.capacityOf.t(u.number(c.value, 1), u.number(data.vehicle?.value?.nominalAh ?: 40.0)), Type.sub, p.dim, Modifier.padding(bottom = 3.dp)) }
+                        Txt("${u.number(soh.value)} %", Type.figure, modifier = Modifier.padding(end = 8.dp))
+                        Txt(S.capacityOf.t(), Type.sub, p.dim, Modifier.padding(bottom = 3.dp))
                     }
                     Spacer(Modifier.height(10.dp))
                     Progress((soh.value / 100).toFloat(), p.level(soh.level))
                 }
-                data.latest("cell_spread_mv")?.takeIf { it.first.level < Level.WATCH }?.let { (r, s) -> Line(); Item(readingName("cell_spread_mv"), value = u.reading(r.id, r.value, r.unit), level = r.level, onClick = { nav.push(Screen.CheckResult(s.id)) }) }
             }
         }
 
@@ -154,11 +152,16 @@ fun SystemScreen(nav: Nav, data: CarData, system: CarSystem) {
         }
         val faults = data.openFaults.filter { f -> f.value.code != null && Assessment.systemOf(Dtc(f.value.code!!, f.value.ecu ?: "", "")) == system }
         if (faults.isNotEmpty()) Group(S.codesFound.t()) { Rows(faults) { f -> Item(faultTitle(f.value), subtitle = f.value.code, level = faultLevel(f.value), onClick = { nav.push(Screen.FaultView(f.id)) }) } }
-        val ids = data.scans.flatMap { it.value.readings }.filter { Labels.knows(it.id) && Labels.reading(it.id).group == system }.distinctBy { it.id }.sortedBy { Labels.order(it.id) }
+        val ids = remember(data, system) { data.scans.flatMap { it.value.readings }.filter { Labels.knows(it.id) && Labels.reading(it.id).group == system }.distinctBy { it.id }.sortedBy { Labels.order(it.id) } }
         if (system == CarSystem.HYBRID) data.scans.firstOrNull { it.value.cells.isNotEmpty() }?.let { CellsGroup(it.value) }
-        if (ids.isNotEmpty()) Group(S.readings.t(), footer = if (ids.any { !it.verified }) S.unverifiedNote.t() else null) { Rows(ids) { ReadingRow(it, nav) } }
+        val (plain, technical) = ids.partition { Labels.plain(it.id) }
+        ReadingsGroup(S.readings.t(), plain, nav)
+        if (technical.isNotEmpty()) { if (plain.isEmpty()) ReadingsGroup(S.readings.t(), technical, nav) else Fold(S.moreReadings.t()) { ReadingsGroup(null, technical, nav) } }
     }
 }
+
+@Composable
+fun ReadingsGroup(title: String?, list: List<Reading>, nav: Nav) { if (list.isNotEmpty()) Group(title, footer = if (list.any { !it.verified }) S.unverifiedNote.t() else null) { Rows(list) { ReadingRow(it, nav) } } }
 
 @Composable
 fun ReadingRow(r: Reading, nav: Nav) = Item(

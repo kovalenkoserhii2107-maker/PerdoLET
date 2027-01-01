@@ -32,6 +32,7 @@ export WRANGLER_SEND_METRICS=false CI=1; root=$PWD; cd server
 # The file goes first: phones must never be offered something that is not there yet.
 npx wrangler kv key put --remote --namespace-id $kv "app:apk:$name" --path "$root/$out"
 npx wrangler kv key put --remote --namespace-id $kv app:latest --path "$meta"
+npx wrangler d1 execute perdolet --remote --yes --file schema.sql
 npx wrangler deploy
 ../tools/publish-web.sh --remote
 echo "published $name: $site/download"

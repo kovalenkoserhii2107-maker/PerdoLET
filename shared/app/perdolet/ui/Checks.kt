@@ -1,5 +1,8 @@
 package app.perdolet.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,30 +42,28 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChecksTab(app: App, nav: Nav, data: CarData) {
     val u = units()
-    var all by rememberSaveable { mutableStateOf(false) }
     Page(S.tabChecks.t()) {
         Group(S.onParking.t(), footer = S.parkingHint.t()) {
-            val rows = listOf(Triple(CheckKind.QUICK, Ic.pulse, S.quickNote), Triple(CheckKind.BATTERY, Ic.battery, S.batteryNote), Triple(CheckKind.CODES, Ic.code, S.codesNote), Triple(CheckKind.FULL, Ic.car, S.fullNote))
-            Rows(rows, 56.dp) { (k, icon, note) -> Item(Labels.check(k).t(), subtitle = note.t(), icon = icon, onClick = { startCheck(app, nav, k) }) }
+            val rows = listOf(Triple(CheckKind.QUICK, Ic.pulse, S.quickNote), Triple(CheckKind.FULL, Ic.car, S.fullNote), Triple(CheckKind.BATTERY, Ic.battery, null), Triple(CheckKind.CODES, Ic.code, null))
+            Rows(rows, 56.dp) { (k, icon, note) -> Item(Labels.check(k).t(), subtitle = note?.t(), icon = icon, onClick = { startCheck(app, nav, k) }) }
         }
-        Group(S.onRoad.t(), footer = S.roadHint.t()) {
-            val rows = listOf(Triple(DriveKind.FREE, Ic.road, S.driveFreeNote), Triple(DriveKind.EV_RANGE, Ic.leaf, S.driveEvNote), Triple(DriveKind.BATTERY_LOAD, Ic.gauge, S.driveLoadNote), Triple(DriveKind.WARM_UP, Ic.heat, S.driveWarmNote))
-            Rows(rows, 56.dp) { (k, icon, note) -> Item(Labels.drive(k).t(), subtitle = note.t(), icon = icon, onClick = { nav.push(Screen.DrivePrep(k)) }) }
+        Group(S.onRoad.t()) {
+            val rows = listOf(DriveKind.FREE to Ic.road, DriveKind.EV_RANGE to Ic.leaf, DriveKind.BATTERY_LOAD to Ic.gauge, DriveKind.WARM_UP to Ic.heat)
+            Rows(rows, 56.dp) { (k, icon) -> Item(Labels.drive(k).t(), icon = icon, onClick = { nav.push(Screen.DrivePrep(k)) }) }
         }
         Group {
             Item(S.faultsList.t(), value = data.openFaults.size.toString(), icon = Ic.warn, onClick = { nav.push(Screen.Faults) })
         }
-        val history = (data.scans.map { it.value.startedAt to ("s" to it.id) } + data.trips.map { it.value.startedAt to ("t" to it.id) }).sortedByDescending { it.first }
+        val history = remember(data) { (data.scans.map { it.value.startedAt to ("s" to it.id) } + data.trips.map { it.value.startedAt to ("t" to it.id) }).sortedByDescending { it.first } }
         Group(S.history.t()) {
             if (history.isEmpty()) Empty(S.historyEmpty.t())
-            Rows(if (all) history else history.take(6)) { (at, e) ->
+            LongRows(history, step = 8) { (at, e) ->
                 if (e.first == "s") data.scans.firstOrNull { it.id == e.second }?.value?.let { s ->
-                    Item(Labels.check(s.kind).t(), subtitle = u.dateTime(at), value = s.score?.toString() ?: s.dtcs.size.takeIf { s.kind == CheckKind.CODES }?.let { if (it == 0) S.noCodes.t() else it.toString() }, level = s.systems.maxOfOrNull { it.level } ?: Level.INFO, onClick = { nav.push(Screen.CheckResult(e.second)) })
+                    Item(Labels.check(s.kind).t(), subtitle = u.dateTime(at), value = s.score?.let { S.scoreShort.t(it) } ?: s.dtcs.size.takeIf { s.kind == CheckKind.CODES }?.let { if (it == 0) S.noCodes.t() else it.toString() }, level = s.systems.maxOfOrNull { it.level } ?: Level.INFO, onClick = { nav.push(Screen.CheckResult(e.second)) })
                 } else data.trips.firstOrNull { it.id == e.second }?.value?.let { t ->
                     Item(Labels.drive(t.kind).t(), subtitle = u.dateTime(at), value = u.distance(t.distanceKm, 1), level = t.findings.maxOfOrNull { it.level } ?: Level.INFO, onClick = { nav.push(Screen.TripResult(e.second)) })
                 }
             }
-            if (!all && history.size > 6) { Line(); Item(S.showAll.t(), titleColor = LocalPalette.current.accent, onClick = { all = true }, chevron = false) }
         }
     }
 }
@@ -119,7 +120,7 @@ fun JobScreen(app: App, nav: Nav) {
 
 @Composable
 fun Notice(title: String, text: String, level: Level, actions: @Composable () -> Unit) = Page(title) {
-    Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) { LevelIcon(level, 28.dp); Spacer(Modifier.width(14.dp)); Txt(text) }
+    Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) { LevelIcon(level, 28.dp); Spacer(Modifier.width(14.dp)); Steps(text, Modifier) }
     Actions { actions() }
 }
 
@@ -158,11 +159,11 @@ fun CheckResultScreen(app: App, nav: Nav, data: CarData, id: String) {
         }
         if (scan.kind != CheckKind.CODES && scan.systems.isNotEmpty()) Group(S.systems.t()) {
             Rows(scan.systems.sortedByDescending { it.level }, 52.dp) { s ->
-                val why = s.reasons.map { r -> if (r.startsWith("code:")) r.removePrefix("code:") else Labels.reading(r.removePrefix("reading:")).name.t() }
-                Item(Labels.system(s.system).t(), subtitle = why.joinToString(", ").ifEmpty { null }, value = if (why.isEmpty()) levelText(s.level).t() else null, level = s.level)
+                val why = s.reasons.map { r -> if (r.startsWith("code:")) S.hasCode.t() else Labels.reading(r.removePrefix("reading:")).name.t().replaceFirstChar(Char::lowercase) }.distinct()
+                Item(Labels.system(s.system).t(), subtitle = why.joinToString(", ").replaceFirstChar(Char::uppercase).ifEmpty { null }, value = if (why.isEmpty()) levelText(s.level).t() else null, level = s.level)
             }
         }
-        if (scan.kind != CheckKind.BATTERY) Group(S.codesFound.t(), footer = S.noCodesNote.t(scan.ecus.count { it.answered })) {
+        if (scan.kind != CheckKind.BATTERY) Group(S.codesFound.t(), footer = if (scan.dtcs.isEmpty()) S.noCodesNote.t(scan.ecus.count { it.answered }) else null) {
             if (scan.dtcs.isEmpty()) Item(S.noCodes.t(), level = Level.OK)
             Rows(scan.dtcs, 52.dp) { d ->
                 val text = Codes.describe(d.code, d.ecu)
@@ -172,12 +173,11 @@ fun CheckResultScreen(app: App, nav: Nav, data: CarData, id: String) {
         }
         CellsGroup(scan)
         val known = scan.readings.filter { Labels.knows(it.id) && it.id !in setOf("code_count", "mil").filter { _ -> scan.kind == CheckKind.CODES } }
-        CarSystem.entries.forEach { g ->
-            val part = known.filter { Labels.reading(it.id).group == g }.sortedBy { Labels.order(it.id) }
-            if (part.isNotEmpty()) Group(Labels.system(g).t(), footer = if (part.any { !it.verified }) S.unverifiedNote.t() else null) { Rows(part) { ReadingRow(it, nav) } }
-        }
-        if (scan.ecus.isNotEmpty()) Group(S.units.t()) {
-            Rows(scan.ecus.sortedByDescending { it.answered }) { e -> Item(Labels.unit(e.id).t(), value = (if (!e.answered) S.unitSilent else if (!e.codesRead) S.unitNoCodes else S.unitOk).t().let { it }, subtitle = e.address) }
+        Fold(S.allReadings.t()) {
+            CarSystem.entries.forEach { g -> ReadingsGroup(Labels.system(g).t(), known.filter { Labels.reading(it.id).group == g }.sortedBy { Labels.order(it.id) }, nav) }
+            if (scan.ecus.isNotEmpty()) Group(S.units.t()) {
+            Rows(scan.ecus.sortedByDescending { it.answered }) { e -> Item(Labels.unit(e.id).t(), value = (if (!e.answered) S.unitSilent else if (!e.codesRead) S.unitNoCodes else S.unitOk).t()) }
+            }
         }
         Actions {
             MainButton(S.rawLog.t(), quiet = true) {
@@ -196,13 +196,13 @@ fun CheckResultScreen(app: App, nav: Nav, data: CarData, id: String) {
 fun DrivePrepScreen(app: App, nav: Nav, kind: DriveKind) {
     val start = rememberDriveStart(app, kind) { nav.replace(if (app.link.drive.value != null) Screen.Drive else Screen.Job) }
     val (note, steps) = when (kind) {
-        DriveKind.FREE -> S.driveFreeNote to S.parkingHint
+        DriveKind.FREE -> S.driveFreeNote to S.roadHint
         DriveKind.EV_RANGE -> S.driveEvNote to T("1. Зарядите батарею до 100 %.\n2. Выключите обогрев и кондиционер: они сокращают пробег и могут запустить двигатель.\n3. Езжайте как обычно, пока не заработает двигатель. Остановите запись перед этим или сразу после.\n4. Чем длиннее поездка, тем точнее результат.", "1. Зарядіть батарею до 100 %.\n2. Вимкніть обігрів і кондиціонер: вони скорочують пробіг і можуть запустити двигун.\n3. Їдьте як зазвичай, доки не запрацює двигун. Зупиніть запис перед цим або одразу після.\n4. Що довша поїздка, то точніший результат.", "1. Charge the battery to 100%.\n2. Turn off heating and A/C: they cut the range and can start the engine.\n3. Drive normally until the engine is about to start, then finish the recording.\n4. The longer the drive, the better the estimate.")
         DriveKind.BATTERY_LOAD -> S.driveLoadNote to T("1. Заряд батареи от 50 до 90 %.\n2. Выберите свободную ровную дорогу и соблюдайте ограничения скорости.\n3. Пять раз разгонитесь с 30 до 70 км/⁠ч, сильно нажимая педаль, и плавно замедлитесь.\n4. Смотрите на дорогу, а не в телефон.", "1. Заряд батареї від 50 до 90 %.\n2. Виберіть вільну рівну дорогу й дотримуйтеся обмежень швидкості.\n3. П’ять разів розженіться з 30 до 70 км/⁠год, сильно натискаючи педаль, і плавно сповільніться.\n4. Дивіться на дорогу, а не в телефон.", "1. Battery charge between 50 and 90%.\n2. Pick an empty level road and keep to the speed limit.\n3. Five times, accelerate hard from 30 to 70 km/⁠h, then slow down gently.\n4. Watch the road, not the phone.")
         DriveKind.WARM_UP -> S.driveWarmNote to T("1. Начните с холодным двигателем, лучше утром.\n2. Включите режим CHARGE, чтобы двигатель работал постоянно.\n3. Поездите 15–20 минут.", "1. Почніть із холодним двигуном, краще вранці.\n2. Увімкніть режим CHARGE, щоб двигун працював постійно.\n3. Поїздіть 15–20 хвилин.", "1. Start with a cold engine, ideally in the morning.\n2. Turn on CHARGE mode so the engine keeps running.\n3. Drive for 15–20 minutes.")
     }
     Page(Labels.drive(kind).t(), nav::back, subtitle = note.t()) {
-        Group(footer = S.roadHint.t()) { Txt(steps.t(), modifier = Modifier.padding(16.dp)) }
+        Group(footer = if (kind == DriveKind.FREE) null else S.roadHint.t()) { Steps(steps.t()) }
         Actions { MainButton(S.startDrive.t()) { app.link.reset(); start() } }
     }
 }
@@ -221,7 +221,7 @@ fun DriveScreen(app: App, nav: Nav) {
                 val running = (s?.get("rpm") ?: 0.0) > 300
                 Txt(if (state?.connected != true) S.waitingAdapter.t() else if (running) S.engineOn.t() else S.engineOff.t(), Type.sub, if (state?.connected != true) p.watch else p.dim)
             }
-            BarButton(S.close.t(), onClick = nav::back)
+            BarButton(S.minimize.t(), onClick = nav::back)
         }
         Spacer(Modifier.weight(0.6f))
         // Read at a glance from the dashboard mount.
@@ -237,10 +237,10 @@ fun DriveScreen(app: App, nav: Nav) {
         Column(Modifier.fillMaxWidth()) {
             fun lv(id: String, v: Double?) = v?.let { Assessment.level(id, it) }
             val rows = listOf(
-                Triple(Labels.reading("coolant").name, s?.get("coolant")?.let { u.reading("coolant", it, "°C") }, lv("coolant", s?.get("coolant"))),
-                Triple(Labels.reading("front_motor_coil").name, s?.get("front_motor_coil")?.let { u.reading("front_motor_coil", it, "°C") }, lv("front_motor_coil", s?.get("front_motor_coil"))),
+                Triple(S.lineEngine, s?.get("coolant")?.let { u.reading("coolant", it, "°C") }, lv("coolant", s?.get("coolant"))),
+                Triple(S.motorTemp, s?.get("front_motor_coil")?.let { u.reading("front_motor_coil", it, "°C") }, lv("front_motor_coil", s?.get("front_motor_coil"))),
                 Triple(Labels.reading("cell_min").name, s?.get("cell_min")?.let { u.reading("cell_min", it, "V") }, lv("cell_min", s?.get("cell_min"))),
-                Triple(Labels.reading("hv_max_output_kw").name, s?.get("hv_max_output_kw")?.let { u.reading("hv_max_output_kw", it, "kW") }, null),
+                Triple(S.availablePower, s?.get("hv_max_output_kw")?.let { u.reading("hv_max_output_kw", it, "kW") }, null),
             )
             rows.forEach { (n, v, l) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -264,10 +264,10 @@ fun TripScreen(app: App, nav: Nav, data: CarData, id: String) {
     val u = units()
     val scope = rememberCoroutineScope()
     var ask by remember { mutableStateOf(false) }
-    var chunks by remember(id) { mutableStateOf<List<TripChunk>>(emptyList()) }
+    var series by remember(id) { mutableStateOf<Map<String, List<Pair<Double, Double>>>>(emptyMap()) }
     val trip = data.trips.firstOrNull { it.id == id }?.value
-    LaunchedEffect(id, trip?.sampleCount) { chunks = app.garage.tripRows(id) }
-    val series = remember(chunks) { tripSeries(chunks) }
+    // The recording is read after the screen has slid in and away from the main thread, so the slide stays smooth.
+    LaunchedEffect(id, trip?.sampleCount) { delay(350); series = withContext(Dispatchers.Default) { tripSeries(app.garage.tripRows(id)) } }
     Page(trip?.let { Labels.drive(it.kind).t() }.orEmpty(), nav::back, subtitle = trip?.let { u.dateTime(it.startedAt) }) {
         if (trip == null) return@Page
         Group(S.conclusions.t()) {
@@ -283,7 +283,6 @@ fun TripScreen(app: App, nav: Nav, data: CarData, id: String) {
                 trip.batteryKwh?.let { "${u.number(kotlin.math.abs(it), 1)} ${S.kwhField.t()}" to (if (it >= 0) S.batteryUsed else S.batteryGained).t() },
                 trip.fuelLiters?.takeIf { it > 0 }?.let { "${u.number(it, 2)} ${T("л", "л", "l").t()}" to S.fuelUsed.t() },
                 "${u.speed(trip.avgSpeed)} ${u.speedUnit}" to S.avgSpeed.t(), "${u.speed(trip.maxSpeed)} ${u.speedUnit}" to S.maxSpeed.t(),
-                trip.restSpreadMv?.let { "${u.number(it)} ${T("мВ", "мВ", "mV").t()}" to S.lowerAtRest.t() }, trip.maxSpreadMv?.let { "${u.number(it)} ${T("мВ", "мВ", "mV").t()}" to S.spreadLoad.t() },
             ))
         }
         val minutes: (Double) -> String = { "${(it / 60).toInt()}:${(it % 60).toInt().toString().padStart(2, '0')}" }

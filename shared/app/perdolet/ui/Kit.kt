@@ -1,5 +1,10 @@
 package app.perdolet.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import app.perdolet.core.nowMs
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -85,12 +90,14 @@ fun Page(
 ) {
     val p = LocalPalette.current
     val scroll = rememberScrollState()
+    // Read through a derived state, or every scrolled pixel would rebuild the whole screen.
+    val scrolled by remember { derivedStateOf { scroll.value > 120 } }
     Column(Modifier.fillMaxSize().background(p.ground).padding(WindowInsets.statusBars.asPaddingValues())) {
         if (onBack != null || action != null) {
-            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) BarButton(backLabel ?: S.back.t(), if (backLabel == null) Ic.back else null, onBack)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (scroll.value > 120) Txt(title, Type.head, lines = 1)
+                    if (scrolled) Txt(title, Type.head, lines = 1)
                 }
                 action?.invoke()
             }
@@ -149,6 +156,31 @@ fun <T> Rows(items: List<T>, lineStart: Dp = 16.dp, row: @Composable (T) -> Unit
     row(it)
 }
 
+/** A long history opens part by part, so the page stays light. */
+@Composable
+fun <T> LongRows(items: List<T>, lineStart: Dp = 16.dp, step: Int = 30, row: @Composable (T) -> Unit) {
+    var shown by rememberSaveable { mutableIntStateOf(step) }
+    Rows(items.take(shown), lineStart, row)
+    if (items.size > shown) { Line(); Item(S.showMore.t(), titleColor = LocalPalette.current.accent, onClick = { shown += step * 2 }, chevron = false) }
+}
+
+/** Details most people never need: one row that opens what is under it. */
+@Composable
+fun Fold(title: String, content: @Composable () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Group { Item(title, onClick = { open = !open }, chevron = false, trailing = { Icon(Ic.chevron, null, Modifier.size(18.dp).rotate(if (open) -90f else 90f), tint = LocalPalette.current.unknown) }) }
+    if (open) content()
+}
+
+/** Numbered lines get room between them and the number stands apart. */
+@Composable
+fun Steps(text: String, modifier: Modifier = Modifier.padding(16.dp)) = Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    text.split("\n").filter { it.isNotBlank() }.forEach { line ->
+        val n = Regex("^(\\d)\\. ").find(line)
+        if (n == null) Txt(line) else Row { Txt(n.groupValues[1], Type.head, LocalPalette.current.accent, Modifier.width(24.dp)); Txt(line.drop(n.value.length), modifier = Modifier.weight(1f)) }
+    }
+}
+
 @Composable
 fun Item(
     title: String, modifier: Modifier = Modifier, subtitle: String? = null, value: String? = null, icon: ImageVector? = null, iconTint: Color? = null, level: Level? = null,
@@ -203,13 +235,13 @@ fun MainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = t
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
     val p = LocalPalette.current
     // Equal parts, unless a long word would get cut.
-    val long = options.maxOf { it.second.length } > 8
+    val long = options.maxOf { it.second.length } > 8 // padding takes the room of about three letters
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(p.fill).padding(3.dp)) {
         options.forEach { (v, label) ->
             val on = v == selected
             val bg by animateColorAsState(if (on) (if (p.dark) Color(0xFF4A4F58) else Color.White) else Color.Transparent, label = "segment")
             Box(
-                Modifier.weight(if (long) label.length.toFloat() else 1f).heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).background(bg).selectable(on, role = Role.Tab) { onSelect(v) }.padding(horizontal = 4.dp, vertical = 9.dp),
+                Modifier.weight(if (long) label.length + 3f else 1f).heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).background(bg).selectable(on, role = Role.Tab) { onSelect(v) }.padding(horizontal = 4.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) { Txt(label, Type.sub.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), lines = 1) }
         }
@@ -237,25 +269,36 @@ fun CheckItem(title: String, on: Boolean, subtitle: String? = null, below: (@Com
     }
 }
 
-/** A labelled field. Long labels move above the text so nothing gets cut. */
+/** An empty field shows only its name; once it has text or the cursor, the name moves above. The height stays the same. */
 @Composable
 fun Field(
     label: String, value: String, onChange: (String) -> Unit, number: Boolean = false, hint: String? = null, error: String? = null, multiline: Boolean = false, capitals: Boolean = false, whole: Boolean = false,
 ) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Txt(label, Type.note, if (error != null) p.bad else p.dim)
-        BasicTextField(
-            value, onChange, Modifier.fillMaxWidth().padding(top = 2.dp).heightIn(min = 28.dp).semantics { contentDescription = label }, textStyle = Type.body.copy(color = p.ink),
-            singleLine = !multiline, cursorBrush = SolidColor(p.accent),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = if (whole) KeyboardType.Number else if (number) KeyboardType.Decimal else KeyboardType.Text,
-                capitalization = if (capitals) KeyboardCapitalization.Characters else if (number) KeyboardCapitalization.None else KeyboardCapitalization.Sentences, autoCorrectEnabled = !capitals,
-            ),
-            decorationBox = { inner -> Box { if (value.isEmpty() && hint != null) Txt(hint, Type.body, p.unknown); inner() } },
-        )
-        if (error != null) Txt(error, Type.note, p.bad, Modifier.padding(top = 4.dp))
-    }
+    val touch = remember { MutableInteractionSource() }
+    val focused by touch.collectIsFocusedAsState()
+    val resting = value.isEmpty() && !focused && hint == null
+    BasicTextField(
+        value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = label }, textStyle = Type.body.copy(color = p.ink),
+        singleLine = !multiline, cursorBrush = SolidColor(p.accent), interactionSource = touch,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (whole) KeyboardType.Number else if (number) KeyboardType.Decimal else KeyboardType.Text,
+            capitalization = if (capitals) KeyboardCapitalization.Characters else if (number) KeyboardCapitalization.None else KeyboardCapitalization.Sentences, autoCorrectEnabled = !capitals,
+        ),
+        // The whole row takes the tap, not just the line of text.
+        decorationBox = { inner ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Box(Modifier.fillMaxWidth()) {
+                    Column {
+                        Spacer(Modifier.height(with(LocalDensity.current) { Type.note.lineHeight.toDp() } + 2.dp))
+                        Box(Modifier.heightIn(min = 26.dp)) { if (value.isEmpty() && hint != null) Txt(hint, Type.body, p.unknown); inner() }
+                    }
+                    Txt(label, if (resting) Type.body else Type.note, if (error != null) p.bad else p.dim, Modifier.align(if (resting) Alignment.CenterStart else Alignment.TopStart), lines = if (resting) 2 else 1)
+                }
+                if (error != null) Txt(error, Type.note, p.bad, Modifier.padding(top = 2.dp))
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

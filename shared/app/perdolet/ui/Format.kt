@@ -43,7 +43,7 @@ class Units(private val prefs: Prefs) {
 
     fun date(at: Long): String {
         val today = localDay(nowMs())
-        return when (localDay(at)) { today -> S.today.of(lang); today - 1 -> S.yesterday.of(lang); else -> local.date(at) }
+        return when (localDay(at)) { today -> S.today.of(lang); today - 1 -> S.yesterday.of(lang); else -> if (abs(nowMs() - at) < 180 * 86_400_000L) local.day(at) else local.date(at) }
     }
     fun dateTime(at: Long) = "${date(at)}, ${local.time(at)}"
     fun month(at: Long): String = local.month(at).trimEnd('.')

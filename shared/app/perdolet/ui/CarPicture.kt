@@ -78,7 +78,7 @@ private fun Badge(s: Spot, level: Level?, modifier: Modifier, onPart: ((CarSyste
 @Composable
 fun ColorGroup(color: String, onPick: (String) -> Unit) {
     val p = LocalPalette.current
-    Group(S.bodyColor.t(), footer = S.bodyColorNote.t()) {
+    Group(S.bodyColor.t()) {
         CarPicture(color, Modifier.padding(start = 28.dp, end = 28.dp, top = 14.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             for (c in PAINTS) {
