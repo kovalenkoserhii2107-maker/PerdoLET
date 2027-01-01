@@ -1,0 +1,20 @@
+{
+  "name": "school-kassa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply kassa --local && wrangler dev",
+    "deploy": "wrangler d1 migrations apply kassa --remote && wrangler deploy",
+    "demo": "node demo/build.mjs",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "sql.js": "^1.17.0",
+    "wrangler": "^4.177.0"
+  }
+}
