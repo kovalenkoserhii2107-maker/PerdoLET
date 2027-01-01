@@ -176,4 +176,14 @@ class CoreTest {
         assertTrue(StandardCodes.describe("P0420")!!.contains("Catalyst"))
         assertNull(StandardCodes.describe("U0141"))
     }
+
+    @Test fun cellsThatStandOut() {
+        fun pack(vararg odd: Pair<Int, Int>) = Assessment.cells(List(80) { i -> 3.950 + (i % 3 - 1) * 0.002 + (odd.toMap()[i] ?: 0) / 1000.0 })
+        pack().let { assertEquals(Level.OK, it.level); assertEquals(4, it.gapMv); assertTrue(it.levels.all { l -> l == Level.OK }) }
+        // Uneven inside the normal gap is still normal: no cell is accused.
+        assertTrue(pack(60 to -14).let { it.level == Level.OK && it.low.isEmpty() })
+        pack(60 to -21).let { assertEquals(Level.WATCH, it.level); assertEquals(listOf(60), it.low); assertEquals(Level.WATCH, it.levels[60]) }
+        pack(60 to -50, 12 to -15).let { assertEquals(Level.BAD, it.level); assertEquals(listOf(60, 12), it.low); assertEquals(Level.BAD, it.levels[60]); assertEquals(Level.WATCH, it.levels[12]) }
+        pack(5 to 30).let { assertEquals(listOf(5), it.high); assertTrue(it.low.isEmpty()) }
+    }
 }

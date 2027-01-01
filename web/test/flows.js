@@ -31,6 +31,13 @@ async function firstStart(b) {
 async function demo(b) {
   const { p, see, tap } = await open(b);
   await tap('Посмотреть демо'); await tap('Проверить машину'); await see('Найденные коды');
+  // The battery map: bring it into view, tap the weak cell (61: seventh row, first column) and a good one.
+  const map = p.getByLabel(/^Отстаёт одна ячейка\./).last(); await map.waitFor({ state: 'attached' });
+  await p.mouse.move(196, 500); await p.mouse.wheel(0, (await map.boundingBox()).y - 200); await p.waitForTimeout(1000);
+  const cell = async (row, column) => { const r = await map.boundingBox(); await p.touchscreen.tap(r.x + r.width * (column - 0.5) / 10, r.y + r.height * (row - 0.5) / 8); };
+  await cell(7, 1); await see(/^Ячейка 61: 3,938\sВ, −19\sмВ$/);
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+  await cell(1, 2); await see(/^Ячейка 2: /);
   await p.goBack(); await see('Проверить машину');
 }
 

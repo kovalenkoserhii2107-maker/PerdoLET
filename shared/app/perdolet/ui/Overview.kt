@@ -1,6 +1,5 @@
 package app.perdolet.ui
 
-import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -170,8 +169,7 @@ fun ReadingRow(r: Reading, nav: Nav) = Item(
 @Composable
 fun CellsGroup(scan: Scan) {
     if (scan.cells.isEmpty()) return
-    val gap = ((scan.cells.max() - scan.cells.min()) * 1000).roundToInt()
-    Group(S.cellsTitle.t(), footer = "${S.cellsNote.t(gap)}. ${S.cellsNorm.t()}") { CellsChart(scan.cells) }
+    Group(S.cellsTitle.t(), footer = S.cellsAbout.t()) { CellsMap(scan.cells) }
 }
 
 @Composable

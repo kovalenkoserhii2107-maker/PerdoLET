@@ -1,5 +1,13 @@
 package app.perdolet.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import app.perdolet.core.Assessment
+import app.perdolet.core.CellReport
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -143,40 +151,79 @@ fun LineChart(series: List<Series>, xLabel: (Double) -> String, yLabel: (Double)
     cells.forEach { Txt(it, Type.note, if (head) LocalPalette.current.dim else LocalPalette.current.ink, Modifier.weight(1f), lines = 1) }
 }
 
-/** 80 cells around their own average: a weak cell is the bar that hangs lowest. */
+/** The battery as a map: even cells are pale, the ones that stand out are solid. Words first, numbers on a tap. */
 @Composable
-fun CellsChart(cells: List<Double>, modifier: Modifier = Modifier) {
+fun CellsMap(cells: List<Double>) {
     val p = LocalPalette.current
     val u = units()
-    val avg = cells.average()
-    val lowest = cells.indexOf(cells.min()); val highest = cells.indexOf(cells.max())
-    val reach = cells.maxOf { abs(it - avg) }.coerceAtLeast(0.010)
+    val lang = LocalLang.current
+    val r = remember(cells) { Assessment.cells(cells) }
     var picked by remember(cells) { mutableIntStateOf(-1) }
     var table by remember { mutableStateOf(false) }
-    val lowLevel = if ((cells.max() - cells.min()) * 1000 > 40) Level.BAD else if ((cells.max() - cells.min()) * 1000 > 20) Level.WATCH else Level.OK
-    fun name(i: Int) = i + 1
-    val shown = if (picked >= 0) picked else lowest
-    val label = if (picked < 0) S.cellWeakest.t() else S.cellN.t(name(shown))
-    Column(modifier.padding(16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-            Txt(if (picked < 0) "$label: ${S.cellN.t(name(shown)).lowercase()}" else label, Type.sub, modifier = Modifier.weight(1f))
-            Txt("${u.number(cells[shown], 3)} ${T("В", "В", "V").t()}, ${if (cells[shown] >= avg) "+" else "−"}${u.number(abs(cells[shown] - avg) * 1000)} ${T("мВ", "мВ", "mV").t()}", Type.sub)
+    val low = r.low; val high = r.high
+    val title = when { r.level == Level.OK -> S.cellsEven.t(); low.size == 1 -> S.cellsOneLow.t(); low.isNotEmpty() -> S.cellsLow.t(low.size); else -> S.cellsUneven.t() }
+    val about = when {
+        r.level == Level.OK -> S.cellsEvenNote.t(cells.size)
+        low.isNotEmpty() -> (if (low.size == 1) S.cellsOneLowNote else S.cellsLowNote).t(low[0] + 1, -r.offsetsMv[low[0]])
+        else -> S.cellsHighNote.t(high[0] + 1, r.offsetsMv[high[0]])
+    }
+    val advice = when (r.level) { Level.WATCH -> S.cellsWatch.t(); Level.BAD -> S.cellsRepair.t(); else -> null }
+    Column(Modifier.padding(16.dp)) {
+        Row(Modifier.semantics(mergeDescendants = true) {}) {
+            LevelIcon(r.level)
+            Column(Modifier.padding(start = 10.dp)) { Txt(title, Type.head, p.level(r.level)); Txt(listOfNotNull(about, advice).joinToString(" "), Type.sub, modifier = Modifier.padding(top = 2.dp)) }
         }
-        val said = "${S.cellWeakest.t()}: ${name(lowest)}, ${u.number(cells.min(), 3)}. ${S.cellStrongest.t()}: ${name(highest)}, ${u.number(cells.max(), 3)}"
-        Canvas(Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription = said }.scrub(cells, { 0f }) { f -> picked = f?.let { (it * cells.size).toInt().coerceIn(0, cells.lastIndex) } ?: -1 }) {
-            val slot = size.width / cells.size
-            val bar = (slot - 1.5f.dp.toPx()).coerceAtLeast(slot * 0.55f)
-            val mid = size.height / 2
-            drawLine(p.unknown, Offset(0f, mid), Offset(size.width, mid), 1.dp.toPx())
-            cells.forEachIndexed { i, v ->
-                val h = ((v - avg) / reach * (size.height / 2 - 4.dp.toPx())).toFloat()
-                val color = if (i == lowest) p.level(lowLevel) else p.series[0].copy(alpha = if (picked == -1 || picked == i) 1f else 0.45f)
-                drawRoundRect(color, Offset(i * slot + (slot - bar) / 2, if (h >= 0) mid - h else mid), Size(bar, abs(h).coerceAtLeast(1.5f.dp.toPx())), CornerRadius(bar / 3))
+        val measurer = rememberTextMeasurer(cacheSize = cells.size * 2)
+        val columns = 10; val rows = (cells.size + columns - 1) / columns
+        Canvas(
+            Modifier.fillMaxWidth().padding(top = 16.dp).aspectRatio(columns / (rows * 0.92f)).semantics { contentDescription = "$title. $about" }
+                .pointerInput(cells) {
+                    detectTapGestures { at ->
+                        val i = (at.y / (size.height.toFloat() / rows)).toInt().coerceIn(0, rows - 1) * columns + (at.x / (size.width.toFloat() / columns)).toInt().coerceIn(0, columns - 1)
+                        picked = if (i == picked || i > cells.lastIndex) -1 else i
+                    }
+                },
+        ) {
+            val w = size.width / columns; val h = size.height / rows; val gap = 3.dp.toPx(); val round = CornerRadius(6.dp.toPx())
+            cells.indices.forEach { i ->
+                val odd = r.levels[i] != Level.OK
+                val at = Offset(i % columns * w + gap / 2, i / columns * h + gap / 2); val box = Size(w - gap, h - gap)
+                drawRoundRect(if (odd) p.level(r.levels[i]) else p.ok.copy(alpha = if (p.dark) 0.24f else 0.16f), at, box, round)
+                // The size follows the tile, not the system text size: every number is also in the table.
+                val style = Type.tab.copy(fontSize = minOf(box.height * 0.42f, 14.dp.toPx()).toSp(), lineHeight = TextUnit.Unspecified, fontWeight = if (odd) FontWeight.Bold else FontWeight.Medium, color = if (odd) p.onAccent else p.ink.copy(alpha = 0.72f))
+                val text = measurer.measure("${i + 1}", style, softWrap = false)
+                drawText(text, topLeft = at + Offset((box.width - text.size.width) / 2, (box.height - text.size.height) / 2))
+                if (i == picked) drawRoundRect(p.ink, at - Offset(gap / 2, gap / 2), Size(w, h), CornerRadius(round.x + gap / 2), style = Stroke(2.dp.toPx()))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) { Txt("1", Type.note, p.dim); Txt("${cells.size}", Type.note, p.dim) }
+        val mv = picked.takeIf { it >= 0 }?.let { r.offsetsMv[it] }
+        Txt(
+            if (mv == null) S.cellsTap.t() else "${S.cellAt.t(picked + 1, u.number(cells[picked], 3))}, ${if (mv == 0) S.cellTypical.t() else S.mvShort.t((if (mv > 0) "+" else "−") + abs(mv))}",
+            Type.sub, if (mv == null) p.dim else p.ink, Modifier.fillMaxWidth().padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp)) { Txt(S.cellsGap.t(), Type.sub, modifier = Modifier.weight(1f)); Txt(S.mvShort.of(lang, r.gapMv), Type.head) }
+        GapScale(r)
         TableToggle(table) { table = !table }
-        if (table) cells.withIndex().chunked(4).forEach { r -> TableRow(r.map { "${name(it.index)}: ${u.number(it.value, 3)}" }) }
+        if (table) cells.withIndex().chunked(4).forEach { row -> TableRow(row.map { "${it.index + 1}: ${u.number(it.value, 3)}" }) }
+    }
+}
+
+/** Three equal zones: normal up to 20 mV, keep an eye up to 40, repair above. */
+@Composable
+private fun GapScale(r: CellReport) {
+    val p = LocalPalette.current
+    val zones = listOf(Triple(Level.OK, S.zoneOk, S.zoneTo.t(20)), Triple(Level.WATCH, S.zoneWatch, "20–40"), Triple(Level.BAD, S.zoneBad, S.zoneFrom.t(40)))
+    Canvas(Modifier.fillMaxWidth().padding(top = 8.dp).height(20.dp)) {
+        val gap = 3.dp.toPx(); val w = (size.width - gap * 2) / 3; val bar = 8.dp.toPx(); val y = (size.height - bar) / 2
+        zones.forEachIndexed { i, (l, _, _) -> drawRoundRect(p.level(l).copy(alpha = if (l == r.level) 1f else 0.28f), Offset(i * (w + gap), y), Size(w, bar), CornerRadius(bar / 2)) }
+        val ring = 10.dp.toPx()
+        // Inside its zone, clear of the borders, so 20 and 21 never look the same.
+        val zone = zones.indexOfFirst { it.first == r.level }
+        val x = zone * (w + gap) + (((r.gapMv - zone * 20) / 20f) * w).coerceIn(ring, w - ring)
+        drawCircle(p.card, ring, Offset(x, size.height / 2)); drawCircle(p.ink, 7.dp.toPx(), Offset(x, size.height / 2))
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        zones.forEach { (l, name, range) -> Column(Modifier.weight(1f)) { Txt(name.t(), if (l == r.level) Type.note.copy(fontWeight = FontWeight.SemiBold) else Type.note, if (l == r.level) p.ink else p.dim); Txt(range, Type.note, p.dim) } }
     }
 }
 

@@ -1,23 +1,17 @@
 {
   "ru": [
-    "Первая версия",
-    "Проверка машины через адаптер: коды ошибок, батарея, моторы, шины",
-    "Запись поездок и четыре теста на ходу",
-    "План обслуживания, журнал работ и расходы",
-    "Общий гараж на несколько телефонов и доступ для ассистента"
+    "Тяговая батарея: карта всех ячеек, на которой сразу видно слабые",
+    "Вывод о ячейках словами и шкала разброса: норма, следить, ремонт",
+    "Есть веб-версия для iPhone и компьютера"
   ],
   "uk": [
-    "Перша версія",
-    "Перевірка авто через адаптер: коди помилок, батарея, мотори, шини",
-    "Запис поїздок і чотири тести в русі",
-    "План обслуговування, журнал робіт і витрати",
-    "Спільний гараж на кілька телефонів і доступ для асистента"
+    "Тягова батарея: мапа всіх комірок, на якій одразу видно слабкі",
+    "Висновок про комірки словами та шкала розкиду: норма, стежити, ремонт",
+    "Є вебверсія для iPhone і комп’ютера"
   ],
   "en": [
-    "First version",
-    "Car check through the adapter: fault codes, battery, motors, tyres",
-    "Trip recording and four driving tests",
-    "Service plan, work journal and expenses",
-    "One garage on several phones and access for an assistant"
+    "Traction battery: a map of every cell that shows the weak ones at once",
+    "A verdict on the cells in words and a gap scale: normal, keep an eye, repair",
+    "There is a web version for iPhone and computers"
   ]
 }

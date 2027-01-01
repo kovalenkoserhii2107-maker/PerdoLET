@@ -1,6 +1,13 @@
 package app.perdolet.core
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** [offsetsMv]: how far each cell is from the typical one. */
+class CellReport(val level: Level, val gapMv: Int, val offsetsMv: List<Int>, val levels: List<Level>) {
+    val low get() = levels.indices.filter { levels[it] != Level.OK && offsetsMv[it] < 0 }.sortedBy { offsetsMv[it] }
+    val high get() = levels.indices.filter { levels[it] != Level.OK && offsetsMv[it] > 0 }.sortedByDescending { offsetsMv[it] }
+}
 
 /** Judges readings. Anything not yet confirmed on the real car is shown but never judged. */
 object Assessment {
@@ -50,6 +57,22 @@ object Assessment {
         "tyre_front_left", "tyre_front_right", "tyre_rear_left", "tyre_rear_right" ->
             if (v < 1.8) Level.BAD else if (v < 2.2 || v > 3.1) Level.WATCH else Level.OK
         else -> Level.INFO
+    }
+
+    /**
+     * Which cells stand out. The pack as a whole is judged by the gap between its strongest and weakest cell;
+     * inside an uneven pack a cell is marked when it is further from the typical one than half of that limit.
+     */
+    fun cells(volts: List<Double>): CellReport {
+        val typical = volts.sorted().let { s -> (s[(s.size - 1) / 2] + s[s.size / 2]) / 2 }
+        val offsets = volts.map { ((it - typical) * 1000).roundToInt() }
+        val gap = ((volts.max() - volts.min()) * 1000).roundToInt()
+        val pack = level("cell_spread_mv", gap.toDouble())
+        val levels = offsets.map { mv ->
+            val far = abs(mv)
+            if (pack == Level.OK || far <= 10) Level.OK else if (pack == Level.BAD && far > 20) Level.BAD else Level.WATCH
+        }
+        return CellReport(pack, gap, offsets, levels)
     }
 
     private fun high(v: Double, watch: Double, bad: Double) = if (v > bad) Level.BAD else if (v > watch) Level.WATCH else Level.OK
