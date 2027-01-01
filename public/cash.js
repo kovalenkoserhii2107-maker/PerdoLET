@@ -1,4 +1,4 @@
-import { $, $$, api, capital, dateFull, dateName, html, icon, money, monthFull, onSubmit, openSheet, closeSheet, plural, shiftDate, shiftMonth, signatureSvg, thisMonth, toast, today, uid } from './lib.js';
+import { $, $$, api, capital, dateFull, dateName, html, icon, money, monthFull, onSubmit, openSheet, closeSheet, plural, shiftDate, signatureSvg, thisMonth, toast, today, uid } from './lib.js';
 import { app, go, logout, render } from './app.js';
 import { importSheet, moneyInput, proof, readMoney } from './students.js';
 
@@ -29,11 +29,12 @@ export async function cashScreen(main) {
     ${holders.length > 0 && html`<h2>Наличные у сотрудников</h2><div class="rows">${holders.map((u) => html`<div class="row"><span class="row-main"><b>${u.name}</b></span><span class="row-sum ${u.balance < 0 ? 'debt' : ''}">${money(u.balance)}</span></div>`)}</div>`}
 
     ${owner && html`<h2>${capital(monthFull(thisMonth()))}</h2><dl class="facts month-facts"><div><dt>Принято наличными</dt><dd>${money(sum('payment', 'cash'))}</dd></div><div><dt>Принято на карту</dt><dd>${money(sum('payment', 'card'))}</dd></div>
+      <div><dt>Проведено занятий: ${report.lessons.n}</dt><dd>${money(report.lessons.sum)}</dd></div>
       <div><dt>Расходы</dt><dd>${money(sum('expense'))}</dd></div><div><dt>Возвраты</dt><dd>${money(sum('refund'))}</dd></div></dl>`}
 
     ${attention.length + changes.length > 0 && html`<details class="history attention"><summary>Стоит проверить: ${attention.length + changes.length}</summary><ul>
       ${attention.map((o) => html`<li><a href="#act-${o.id}">${o.voided_at ? `Отменено: ${o.student ?? o.comment}, ${money(Math.abs(o.amount))}` : o.kind === 'count' ? `${o.amount > 0 ? 'Излишек' : 'Недостача'} ${money(Math.abs(o.amount))}` : `Без подписи: ${o.student}, ${money(o.amount)}`}</a><small>${o.voided_at ? `${o.voided_by}: ${o.void_reason}` : `${o.holder}, ${dateName(o.op_date)}${o.comment && `. ${o.comment}`}`}</small></li>`)}
-      ${changes.map((c) => html`<li><a href="#s-${c.student_id}">Начисление уменьшено: ${c.student}, ${money(c.previous)}, стало ${money(c.amount)}</a><small>${c.author}, ${dateName(c.created_at.slice(0, 10))}. ${c.note}</small></li>`)}</ul></details>`}
+      ${changes.map((c) => html`<li><a href="#s-${c.student_id}">${c.student}: ${changeText(c)}</a><small>${c.author}, ${dateName(c.created_at.slice(0, 10))}${c.note && `. ${c.note}`}</small></li>`)}</ul></details>`}
 
     <div class="journal-head"><h2>Движение денег</h2><div class="segment" role="group" aria-label="За какое время">${Object.entries(SPANS).map(([k, v]) => html`<button type="button" data-span="${k}" aria-pressed="${k === span}">${v}</button>`)}</div></div>
     ${operations.length ? html`<p class="muted">Принято наличными ${money(taken('cash'))}${taken('card') ? `, на карту ${money(taken('card'))}` : ''}</p><div class="rows">${operations.map((o) => journalRow(o, user.id))}</div>
@@ -61,6 +62,12 @@ export async function cashScreen(main) {
     form('Пересчитать кассу', html`<p>По записям должно быть ${money(cash.balance)}.</p><label>Сколько насчитали${moneyInput('counted', 0)}</label><label>Если не сходится, почему<input name="comment" maxlength="300" placeholder="Не было сдачи"></label>`,
       (d) => ({ kind: 'count', counted: readMoney(d.counted || 'пусто', { zero: true }), expected: cash.balance, comment: d.comment }), 'Сохранить пересчёт');
   };
+}
+
+function changeText(c) {
+  if (c.lesson_date) return `занятие ${dateName(c.lesson_date)}, ${money(c.previous)}, ${c.amount === null ? 'убрано' : `стало ${money(c.amount)}`}`;
+  if (c.kind === 'price') return `цена занятия ${money(c.previous)}, стала ${money(c.amount)}`;
+  return c.amount < 0 ? `аванс на начало учёта ${money(-c.amount)}` : `долг на начало ${money(c.previous)}, стал ${money(c.amount)}`;
 }
 
 function journalRow(o, me) {
@@ -104,7 +111,10 @@ export async function moreScreen(main) {
       <a class="row" href="#blank"><span class="row-main"><b>Распечатать бланк акта</b><small>С именами учеников, чтобы заполнять ручкой и фотографировать</small></span></a></div>
     ${owner && html`<h2>Сотрудники</h2><div class="rows">${users.map((u) => html`<div class="row"><span class="row-main"><b>${u.name}</b><small>${u.role === 'owner' ? 'Владелец' : 'Администратор'}${u.active ? '' : ', вход закрыт'}</small></span><button class="link" type="button" data-user="${u.id}">Управлять</button></div>`)}</div>
       <div class="actions"><button class="btn" type="button" id="adduser">${icon('plus')}Добавить администратора</button></div>
-      <h2>Школа</h2><form class="form" id="school"><label>Название<input name="school" required maxlength="80" value="${settings.school}"></label><label>Валюта<input name="currency" required maxlength="5" value="${settings.currency}"></label><p class="error" role="alert"></p><button class="btn">Сохранить</button></form>`}
+      <h2>Школа</h2><form class="form" id="school"><label>Название<input name="school" required maxlength="80" value="${settings.school}"></label><label>Валюта<input name="currency" required maxlength="5" value="${settings.currency}"></label>
+      <h2>Данные для чека</h2><p class="muted">Заполненные строки появятся вверху каждого чека.</p>
+      <label>Кто получает оплату<input name="seller" maxlength="120" value="${settings.seller}" placeholder="ФОП Иваненко И. И."></label><label>Налоговый код<input name="tax_id" maxlength="120" value="${settings.tax_id}"></label>
+      <label>Адрес<input name="address" maxlength="120" value="${settings.address}"></label><label>Телефон<input name="phone" type="tel" maxlength="120" value="${settings.phone}"></label><p class="error" role="alert"></p><button class="btn">Сохранить</button></form>`}
     <p class="quiet">Вы вошли как ${user.name}. <button class="link" type="button" id="exit">Выйти</button></p></div>`;
   $('#import').onclick = importSheet;
   $('#exit').onclick = logout;

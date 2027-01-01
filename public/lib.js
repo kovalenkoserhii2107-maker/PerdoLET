@@ -60,9 +60,8 @@ const MONTHS_OF = ['января', 'февраля', 'марта', 'апреля
 export const today = { date: '' };
 export const thisMonth = () => today.date.slice(0, 7);
 const year = (d) => (d.slice(0, 4) === today.date.slice(0, 4) ? '' : ` ${d.slice(0, 4)}`);
-export const monthName = (m) => (m ? MONTHS[Number(m.slice(5, 7)) - 1] : 'время до начала учёта');
-export const monthFull = (m) => `${monthName(m)}${year(m)}`;
-export const monthShort = (m) => { const s = MONTHS[Number(m.slice(5, 7)) - 1].slice(0, 3); return s[0].toUpperCase() + s.slice(1); };
+export const monthFull = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]}${year(m)}`;
+export const dateShort = (d) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3).replace('май', 'мая')}`;
 export function dateName(d) {
   if (d === today.date) return 'сегодня';
   if (d === shiftDate(today.date, -1)) return 'вчера';
@@ -72,21 +71,10 @@ export const dateFull = (d) => `${Number(d.slice(8, 10))}${NB}${MONTHS_OF[Number
 export function shiftDate(d, days) {
   return new Date(Date.parse(`${d}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
 }
-export function shiftMonth(m, n) {
-  const [y, mm] = m.split('-').map(Number);
-  return new Date(Date.UTC(y, mm - 1 + n, 1)).toISOString().slice(0, 7);
-}
 export const capital = (s) => s[0].toUpperCase() + s.slice(1);
 export function plural(n, one, few, many) {
   const a = n % 100, b = n % 10;
   return `${n}${NB}${a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many}`;
-}
-/** «за декабрь и январь», «за октябрь, ноябрь и ещё 2 месяца» */
-export function forMonths(list) {
-  const named = list.filter((l) => l.month).map((l) => monthName(l.month));
-  if (!named.length) return 'за прошлое время';
-  if (named.length > 3) return `за ${plural(named.length, 'месяц', 'месяца', 'месяцев')}, с ${MONTHS_OF[Number(list.find((l) => l.month).month.slice(5, 7)) - 1]}`;
-  return `за ${named.length > 1 ? `${named.slice(0, -1).join(', ')} и ${named.at(-1)}` : named[0]}`;
 }
 export const searchKey = (s) => s.toLocaleLowerCase('uk').replace(/ё/g, 'е').replace(/[ʼ’`]/g, "'").trim();
 
@@ -98,6 +86,7 @@ const ICONS = {
   gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.500 3.500 5.500"/>',
   cash: '<rect x="3" y="6" width="18" height="12" rx="1.500"/><circle cx="12" cy="12" r="2.800"/><path d="M6 9v.01M18 15v.01"/>',
+  lesson: '<rect x="4" y="5" width="16" height="15" rx="1.500"/><path d="M8 3v4M16 3v4M4 10h16M9 15l2 2 4-4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
   print: '<path d="M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z"/>',

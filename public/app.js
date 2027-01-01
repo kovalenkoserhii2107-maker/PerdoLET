@@ -2,6 +2,7 @@ import { $, api, html, icon, onSubmit, setCurrency, toast, today } from './lib.j
 import { studentsScreen, payScreen, actScreen } from './students.js';
 import { cashScreen, printScreen, blankScreen, moreScreen } from './cash.js';
 import { photoScreen } from './photo.js';
+import { lessonScreen, lessonsScreen } from './lessons.js';
 
 export const app = { state: null };
 const root = $('#app');
@@ -22,6 +23,8 @@ const ROUTES = [
   [/^#pay(?:-(\d+))?$/, payScreen, 'pay'],
   [/^#act-(\d+)$/, actScreen, 'act'],
   [/^#photo$/, photoScreen, 'pay'],
+  [/^#lessons$/, lessonsScreen, 'lessons'],
+  [/^#lesson-(\d+)$/, lessonScreen, 'lesson'],
   [/^#cash$/, cashScreen, 'cash'],
   [/^#more$/, moreScreen, 'more'],
   [/^#print-(\d{4}-\d\d-\d\d)-(\d{4}-\d\d-\d\d)$/, printScreen, 'print'],
@@ -33,8 +36,9 @@ function shell(place) {
   return html`
     <nav class="nav" aria-label="Разделы">
       <a class="nav-link" href="#students" ${at('students')}>${icon('people')}<span>Ученики</span></a>
-      <a class="nav-pay" href="#pay" ${at('pay')}>${icon('plus')}<span>Принять оплату</span></a>
+      <a class="nav-link" href="#lessons" ${at('lessons')}>${icon('lesson')}<span>Занятия</span></a>
       <a class="nav-link" href="#cash" ${at('cash')}>${icon('cash')}<span>Касса</span></a>
+      <a class="nav-pay" href="#pay" ${at('pay')}>${icon('plus')}<span><span class="wide-only">Принять оплату</span><span class="narrow-only">Оплата</span></span></a>
     </nav>
     <main id="main" class="place-${place}" tabindex="-1"></main>`;
 }
@@ -112,7 +116,7 @@ export async function logout() {
 addEventListener('hashchange', render);
 // Вернулись в приложение на следующий день: обновить дату и долги, если ничего не вводится.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && app.state && /^$|^#(students|s-\d+|cash)$/.test(location.hash) && !$('#sheet').open) render();
+  if (!document.hidden && app.state && /^$|^#(students|s-\d+|cash|lessons)$/.test(location.hash) && !$('#sheet').open) render();
 });
 export const start = render;
 if (!globalThis.KASSA_DEMO) render();

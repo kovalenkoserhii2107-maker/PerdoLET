@@ -25,27 +25,55 @@ CREATE TABLE students (
   created_at TEXT NOT NULL
 );
 
--- Журнал начислений. Действует последняя запись, старые остаются в истории:
--- opening  долг на начало учёта
--- fee      стоимость месяца, начиная с month
--- month    особая сумма за один месяц (скидка, пропуски, 0 если не ходил)
+-- Цена занятия и остаток на начало учёта. Действует последняя запись, старые остаются в истории:
+-- price    цена одного занятия для новых занятий
+-- opening  остаток на начало учёта: плюс это долг, минус это аванс
 CREATE TABLE charges (
   id INTEGER PRIMARY KEY,
   student_id INTEGER NOT NULL REFERENCES students(id),
-  kind TEXT NOT NULL CHECK (kind IN ('opening', 'fee', 'month')),
-  month TEXT,
-  amount INTEGER NOT NULL CHECK (amount >= 0),
+  kind TEXT NOT NULL CHECK (kind IN ('opening', 'price')),
+  amount INTEGER NOT NULL,
   previous INTEGER,
   note TEXT NOT NULL DEFAULT '',
   created_by INTEGER NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL,
-  CHECK ((kind = 'opening') = (month IS NULL))
+  CHECK (kind = 'opening' OR amount >= 0)
 );
 CREATE INDEX charges_student ON charges(student_id, id);
 CREATE TRIGGER charges_no_delete BEFORE DELETE ON charges
 BEGIN SELECT RAISE(ABORT, 'charges are append-only'); END;
 CREATE TRIGGER charges_immutable BEFORE UPDATE ON charges
 BEGIN SELECT RAISE(ABORT, 'charges are append-only'); END;
+
+-- Занятия, за которые списаны деньги. Цена фиксируется в момент отметки.
+-- Исправление: старая запись отменяется с причиной, новая ссылается на неё через replaces_id.
+CREATE TABLE lessons (
+  id INTEGER PRIMARY KEY,
+  client_id TEXT NOT NULL UNIQUE,
+  student_id INTEGER NOT NULL REFERENCES students(id),
+  grp TEXT NOT NULL DEFAULT '',
+  lesson_date TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount >= 0),
+  note TEXT NOT NULL DEFAULT '',
+  replaces_id INTEGER REFERENCES lessons(id),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  void_reason TEXT
+);
+CREATE INDEX lessons_student ON lessons(student_id, lesson_date, id);
+CREATE INDEX lessons_date ON lessons(lesson_date);
+CREATE INDEX lessons_replaces ON lessons(replaces_id) WHERE replaces_id IS NOT NULL;
+CREATE TRIGGER lessons_no_delete BEFORE DELETE ON lessons
+BEGIN SELECT RAISE(ABORT, 'lessons are append-only'); END;
+CREATE TRIGGER lessons_immutable BEFORE UPDATE ON lessons
+WHEN OLD.id IS NOT NEW.id OR OLD.client_id IS NOT NEW.client_id OR OLD.student_id IS NOT NEW.student_id
+  OR OLD.grp IS NOT NEW.grp OR OLD.lesson_date IS NOT NEW.lesson_date OR OLD.amount IS NOT NEW.amount
+  OR OLD.note IS NOT NEW.note OR OLD.replaces_id IS NOT NEW.replaces_id
+  OR OLD.created_by IS NOT NEW.created_by OR OLD.created_at IS NOT NEW.created_at
+  OR OLD.voided_at IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'lessons are append-only'); END;
 
 -- Снимок хранится как base64: D1 отдаёт BLOB массивом чисел, это медленно.
 CREATE TABLE photos (

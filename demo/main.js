@@ -66,6 +66,7 @@ globalThis.KASSA_DEMO.samplePhoto = async () => {
 window.print = () => toast('В демо печать отключена');
 document.addEventListener('click', (e) => {
   if (e.target.closest('#csv')) { e.preventDefault(); toast('В демо выгрузка отключена'); }
+  if (e.target.closest('#download')) { e.preventDefault(); toast('В демо сохранение отключено'); }
   if (e.target.closest('#exit')) { e.stopPropagation(); toast('В демо выход отключён'); }
 }, true);
 

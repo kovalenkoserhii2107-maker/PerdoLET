@@ -9,7 +9,7 @@ export async function recognizeAct(_env, _image, students, today) {
   const row = (name, amount, extra = {}) => ({ name, student_id: id(name), amount: amount * 100, signed: true, uncertain: false, note: '', ...extra });
   return {
     act_date: today,
-    total: 960000,
-    rows: [row('Бойко Андрей', 2000), row('Гончар Алина', 2400), row('Кравец Денис', 2800, { uncertain: true, note: 'Вторая цифра может быть 3 или 8' }), row('Лысенко Вера', 2400)],
+    total: 460000,
+    rows: [row('Бойко Андрей', 900), row('Гончар Алина', 1400), row('Кравец Денис', 1600, { uncertain: true, note: 'Вторая цифра может быть 6 или 0' }), row('Лысенко Вера', 700)],
   };
 }

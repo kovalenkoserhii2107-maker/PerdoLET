@@ -1,20 +1,26 @@
-// Вымышленная школа: 14 учеников, пять месяцев оплат, две кассы.
+// Вымышленная школа: четыре группы, два месяца занятий, две кассы.
+const GROUPS = {
+  'A2, вт и чт': { price: 300, days: [2, 4] },
+  'B1, пн и ср': { price: 350, days: [1, 3] },
+  'B2, пн и пт': { price: 400, days: [1, 5] },
+  'Kids, суббота': { price: 250, days: [6] },
+};
+// Имя, группа, сколько занятий оплачено сверх прошедших (минус значит долг).
 const STUDENTS = [
-  // имя, группа, месяц стоит, сколько месяцев ходит, сколько оплачено месяцев, доплата сверху
-  ['Бойко Андрей', 'A2, вт и чт', 2000, 5, 4],
-  ['Бондаренко София', 'Kids, суббота', 1800, 5, 5],
-  ['Василенко Илья', 'B1, пн и ср', 2400, 5, 3, 1000],
-  ['Гончар Алина', 'B1, пн и ср', 2400, 4, 3],
-  ['Гриценко Марк', 'Kids, суббота', 1800, 3, 3],
-  ['Дорошенко Ева', 'A2, вт и чт', 2000, 5, 7],
-  ['Кравец Денис', 'B2, вечер', 2800, 5, 4],
-  ['Лысенко Вера', 'B1, пн и ср', 2400, 5, 4],
-  ['Мельник Артём', 'A2, вт и чт', 2000, 5, 2],
-  ['Онищенко Дарья', 'Индивидуально', 4500, 2, 2],
-  ['Романюк Павел', 'B2, вечер', 2800, 5, 5],
-  ['Савченко Злата', 'Kids, суббота', 1800, 4, 4],
-  ['Ткаченко Никита', 'A2, вт и чт', 2000, 5, 4, 500],
-  ['Шевчук Полина', 'B2, вечер', 2800, 5, 5],
+  ['Бойко Андрей', 'A2, вт и чт', -3],
+  ['Бондаренко София', 'Kids, суббота', 2],
+  ['Василенко Илья', 'B1, пн и ср', -4.5],
+  ['Гончар Алина', 'B1, пн и ср', -2],
+  ['Гриценко Марк', 'Kids, суббота', 0],
+  ['Дорошенко Ева', 'A2, вт и чт', 5],
+  ['Кравец Денис', 'B2, пн и пт', -2],
+  ['Лысенко Вера', 'B1, пн и ср', -1],
+  ['Мельник Артём', 'A2, вт и чт', -6],
+  ['Онищенко Дарья', 'B2, пн и пт', 3],
+  ['Романюк Павел', 'B2, пн и пт', 4],
+  ['Савченко Злата', 'Kids, суббота', 1],
+  ['Ткаченко Никита', 'A2, вт и чт', 0],
+  ['Шевчук Полина', 'B2, пн и пт', 6],
 ];
 
 function scribble(n) {
@@ -32,7 +38,6 @@ function scribble(n) {
 
 export async function seed(db) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date());
-  const shiftMonth = (n) => { const [y, m] = today.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
   const shiftDay = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
   const run = (sql, args) => db.run(sql, args);
   const tokens = {};
@@ -44,20 +49,28 @@ export async function seed(db) {
     run('INSERT INTO sessions VALUES (?, ?, ?)', [hash, i + 1, Date.now() + 1e10]);
     tokens[role] = token;
   }
-  run("INSERT INTO settings VALUES ('school', 'English Yard')");
+  for (const row of [['school', 'English Yard'], ['address', 'Одесса, ул. Примерная, 12'], ['phone', '050 000 00 00']]) run('INSERT INTO settings VALUES (?, ?)', row);
 
   const ops = [];
-  STUDENTS.forEach(([name, grp, fee, months, paid, extra], i) => {
+  const start = shiftDay(today, -56);
+  STUDENTS.forEach(([name, grp, balance], i) => {
     const id = i + 1;
-    const from = shiftMonth(1 - months);
-    run('INSERT INTO students VALUES (?, ?, ?, ?, ?, 1, ?)', [id, name, name.toLowerCase().replace(/ё/g, 'е'), grp, `050 000 00 ${String(id).padStart(2, '0')}`, `${from}-01`]);
-    run('INSERT INTO charges (student_id, kind, month, amount, created_by, created_at) VALUES (?, ?, ?, ?, 2, ?)', [id, 'fee', from, fee * 100, `${from}-01`]);
-    const payments = [...Array(Math.min(paid, months)).fill(fee), ...(paid > months ? [fee * (paid - months)] : []), ...(extra ? [extra] : [])];
-    payments.forEach((sum, k) => {
-      const month = shiftMonth(1 - months + Math.min(k, months - 1));
-      let date = `${month}-${String(2 + ((i * 5 + k * 3) % 20)).padStart(2, '0')}`;
-      if (date >= today) date = shiftDay(today, -(1 + ((i * 2 + k) % 9)));
-      ops.push({ kind: 'payment', date, sum, student: id, method: (i + k) % 6 === 5 ? 'card' : 'cash' });
+    const { price, days } = GROUPS[grp];
+    run('INSERT INTO students VALUES (?, ?, ?, ?, ?, 1, ?)', [id, name, name.toLowerCase().replace(/ё/g, 'е'), grp, `050 000 00 ${String(id).padStart(2, '0')}`, start]);
+    run("INSERT INTO charges (student_id, kind, amount, created_by, created_at) VALUES (?, 'price', ?, 2, ?)", [id, price * 100, `${start}T09:00:00Z`]);
+    let held = 0;
+    for (let d = start; d < today; d = shiftDay(d, 1)) {
+      if (!days.includes(new Date(`${d}T00:00:00Z`).getUTCDay()) || (id * 7 + Number(d.slice(8))) % 11 === 0) continue;
+      held += 1;
+      run('INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, created_by, created_at) VALUES (?, ?, ?, ?, ?, 2, ?)', [`demo-${id}-${d}`, id, grp, d, price * 100, `${d}T17:00:00Z`]);
+    }
+    // Платят обычно за 4 занятия вперёд, последний платёж на остаток.
+    const total = Math.max(0, held + balance) * price;
+    const pack = price * 4;
+    const sums = [...Array(Math.floor(total / pack)).fill(pack), ...(total % pack ? [total % pack] : [])];
+    sums.forEach((sum, k) => {
+      const date = shiftDay(start, Math.min(55, 1 + (i % 6) + Math.floor((k * 50) / Math.max(1, sums.length))));
+      ops.push({ kind: 'payment', date, sum, student: id, method: (i + k) % 5 === 4 ? 'card' : 'cash' });
     });
   });
   // Сегодняшние оплаты видны в кассе сразу.
@@ -85,6 +98,8 @@ export async function seed(db) {
       cash -= sum;
     }
   });
-  run("INSERT INTO charges (student_id, kind, month, amount, previous, note, created_by, created_at) VALUES (6, 'month', ?, 150000, 200000, 'Болела неделю', 2, ?)", [shiftMonth(-1), new Date(Date.now() - 2 * 86400_000).toISOString()]);
+  // Администратор убрал одно занятие: владелец увидит это в «Стоит проверить».
+  db.run(`UPDATE lessons SET voided_at = ?, voided_by = 2, void_reason = 'Болела, предупредила заранее'
+          WHERE id = (SELECT MAX(id) FROM lessons WHERE student_id = 6)`, [new Date(Date.now() - 86400_000).toISOString()]);
   return tokens;
 }

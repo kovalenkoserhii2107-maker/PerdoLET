@@ -4,7 +4,7 @@ import { recognizeAct, RecognizeError } from './recognize.js';
 const SESSION_DAYS = 90;
 const MAX_AMOUNT = 100_000_000; // 1 000 000,00
 const MAX_PHOTO = 1_400_000; // в base64 это меньше предела строки D1 (2 МБ)
-const DEFAULTS = { school: 'Школа английского', currency: '₴', tz: 'Europe/Kyiv' };
+const DEFAULTS = { school: 'Школа английского', currency: '₴', tz: 'Europe/Kyiv', seller: '', tax_id: '', address: '', phone: '' };
 
 class HttpError extends Error {
   constructor(status, message, extra = {}) {
@@ -54,6 +54,9 @@ const routes = [
   ['GET', /^\/api\/students\/(\d+)$/, getStudent],
   ['PATCH', /^\/api\/students\/(\d+)$/, editStudent],
   ['POST', /^\/api\/students\/(\d+)\/charges$/, addCharge],
+  ['GET', /^\/api\/lessons$/, listLessons],
+  ['POST', /^\/api\/lessons$/, addLessons],
+  ['POST', /^\/api\/lessons\/(\d+)\/change$/, changeLesson],
   ['POST', /^\/api\/photos$/, addPhoto],
   ['GET', /^\/api\/photos\/(\d+)$/, getPhoto],
   ['POST', /^\/api\/photos\/(\d+)\/recognize$/, recognizePhoto],
@@ -237,7 +240,7 @@ async function state(ctx) {
   const { db, user } = ctx;
   const owner = user.role === 'owner';
   const since = new Date(Date.parse(ctx.today) - 14 * 86400_000).toISOString().slice(0, 10);
-  const [students, [cash, users, incoming, outgoing, attention, changes]] = await Promise.all([studentsWithDebt(ctx), db.batch([
+  const [students, [cash, users, incoming, outgoing, attention, changes, lessonChanges]] = await Promise.all([studentsWithDebt(ctx), db.batch([
     db.prepare(`SELECT ${BALANCE} AS balance, ${PENDING} AS pending`).bind(user.id, user.id),
     db.prepare(`SELECT id, name, role, active${owner ? ', (SELECT COALESCE(SUM(delta), 0) FROM cash_moves WHERE user_id = users.id) AS balance' : ''}
                 FROM users ${owner ? '' : 'WHERE active = 1'} ORDER BY id`),
@@ -250,11 +253,17 @@ async function state(ctx) {
             OR (o.kind = 'payment' AND o.method = 'cash' AND o.signature IS NULL AND o.paper_signed = 0)
           ) ORDER BY COALESCE(o.voided_at, o.created_at) DESC LIMIT 30`).bind(since)
       : db.prepare('SELECT 1 WHERE 0'),
-    // Ручные уменьшения начислений: через них можно незаметно «погасить» долг.
+    // Уменьшенные цены, авансы без оплаты и убранные занятия: через них можно незаметно «погасить» долг.
     owner
-      ? db.prepare(`SELECT c.id, c.student_id, s.name AS student, c.kind, c.month, c.amount, c.previous, c.note, u.name AS author, c.created_at
+      ? db.prepare(`SELECT c.id, c.student_id, s.name AS student, c.kind, c.amount, c.previous, c.note, u.name AS author, c.created_at
                     FROM charges c JOIN students s ON s.id = c.student_id JOIN users u ON u.id = c.created_by
-                    WHERE c.previous > c.amount AND c.created_by <> ? AND substr(c.created_at, 1, 10) >= ? ORDER BY c.id DESC LIMIT 30`).bind(user.id, since)
+                    WHERE (c.previous > c.amount OR (c.kind = 'opening' AND c.previous IS NULL AND c.amount < 0))
+                      AND c.created_by <> ? AND substr(c.created_at, 1, 10) >= ? ORDER BY c.id DESC LIMIT 30`).bind(user.id, since)
+      : db.prepare('SELECT 1 WHERE 0'),
+    owner
+      ? db.prepare(`SELECT l.id, l.student_id, s.name AS student, l.lesson_date, l.amount AS previous, n.amount, l.void_reason AS note, u.name AS author, l.voided_at AS created_at
+                    FROM lessons l JOIN students s ON s.id = l.student_id JOIN users u ON u.id = l.voided_by LEFT JOIN lessons n ON n.replaces_id = l.id
+                    WHERE l.voided_by <> ? AND substr(l.voided_at, 1, 10) >= ? AND COALESCE(n.amount, 0) < l.amount ORDER BY l.voided_at DESC LIMIT 30`).bind(user.id, since)
       : db.prepare('SELECT 1 WHERE 0'),
   ])]);
   return json({
@@ -268,7 +277,7 @@ async function state(ctx) {
     incoming: incoming.results,
     outgoing: outgoing.results,
     attention: attention.results,
-    changes: changes.results,
+    changes: [...changes.results, ...lessonChanges.results].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
   });
 }
 
@@ -276,47 +285,58 @@ const PAID = `SELECT student_id, SUM(CASE kind WHEN 'payment' THEN amount ELSE -
   MAX(CASE kind WHEN 'payment' THEN op_date END) AS last_payment
   FROM operations WHERE kind IN ('payment', 'refund') AND voided_at IS NULL`;
 
+const settled = (charges) => ({
+  opening: charges.findLast((c) => c.kind === 'opening')?.amount ?? 0,
+  price: charges.findLast((c) => c.kind === 'price')?.amount ?? null,
+});
+
 async function studentsWithDebt(ctx) {
-  const [students, charges, paid] = await ctx.db.batch([
+  const [students, charges, lessons, paid] = await ctx.db.batch([
     ctx.db.prepare('SELECT id, name, grp, phone, active FROM students ORDER BY name_key'),
-    ctx.db.prepare('SELECT student_id, kind, month, amount, note FROM charges ORDER BY id'),
+    ctx.db.prepare('SELECT student_id, kind, amount FROM charges ORDER BY id'),
+    ctx.db.prepare('SELECT id, student_id, lesson_date, amount FROM lessons WHERE voided_at IS NULL ORDER BY student_id, lesson_date, id'),
     ctx.db.prepare(`${PAID} GROUP BY student_id`),
   ]);
-  const byStudent = Map.groupBy(charges.results, (c) => c.student_id);
+  const chargesOf = Map.groupBy(charges.results, (c) => c.student_id);
+  const lessonsOf = Map.groupBy(lessons.results, (l) => l.student_id);
   const money = new Map(paid.results.map((p) => [p.student_id, p]));
-  const current = ctx.today.slice(0, 7);
   return students.results.map((s) => {
     const p = money.get(s.id);
-    const { lines, debt, advance, fee } = ledger(byStudent.get(s.id) ?? [], p?.paid ?? 0, current);
-    const unpaid = lines.filter((l) => !l.future && l.left > 0).map((l) => ({ month: l.month, left: l.left }));
-    return { ...s, fee, debt, advance, unpaid, last_payment: p?.last_payment ?? null };
+    const own = lessonsOf.get(s.id) ?? [];
+    const { opening, price } = settled(chargesOf.get(s.id) ?? []);
+    const { debt, owed, advance, ahead } = ledger(opening, own, p?.paid ?? 0, price);
+    return { ...s, price, debt, owed, advance, ahead, last_payment: p?.last_payment ?? null, last_lesson: own.at(-1)?.lesson_date ?? null };
   });
 }
 
 async function getStudent(ctx, id) {
-  const [student, charges, paid, ops] = await ctx.db.batch([
+  const [student, charges, lessons, paid, ops] = await ctx.db.batch([
     ctx.db.prepare('SELECT id, name, grp, phone, active FROM students WHERE id = ?').bind(id),
     ctx.db.prepare('SELECT c.*, u.name AS author FROM charges c JOIN users u ON u.id = c.created_by WHERE c.student_id = ? ORDER BY c.id').bind(id),
+    ctx.db.prepare(`SELECT l.*, u.name AS voided_name FROM lessons l LEFT JOIN users u ON u.id = l.voided_by WHERE l.student_id = ? ORDER BY l.lesson_date, l.id`).bind(id),
     ctx.db.prepare(`${PAID} AND student_id = ?`).bind(id),
     ctx.db.prepare(`${OP_SELECT} WHERE o.student_id = ? ORDER BY o.op_date DESC, o.id DESC`).bind(id),
   ]);
   if (!student.results.length) fail('Ученик не найден', 404);
+  const { opening, price } = settled(charges.results);
+  const active = lessons.results.filter((l) => !l.voided_at);
   return json({
-    student: student.results[0],
-    account: ledger(charges.results, paid.results[0].paid ?? 0, ctx.today.slice(0, 7)),
+    student: { ...student.results[0], price, opening },
+    account: ledger(opening, active, paid.results[0].paid ?? 0, price),
     charges: charges.results.reverse(),
+    removed: lessons.results.filter((l) => l.voided_at).reverse(),
     operations: ops.results,
   });
 }
 
 async function month(ctx) {
   const m = monthOf(ctx.url.searchParams.get('m'));
-  const totals = await ctx.db
-    .prepare(`SELECT kind, method, SUM(amount) AS sum, COUNT(*) AS n FROM operations
-              WHERE op_date BETWEEN ? AND ? AND voided_at IS NULL GROUP BY kind, method`)
-    .bind(`${m}-01`, `${m}-31`)
-    .all();
-  return json({ month: m, totals: totals.results });
+  const [totals, lessons] = await ctx.db.batch([
+    ctx.db.prepare(`SELECT kind, method, SUM(amount) AS sum, COUNT(*) AS n FROM operations
+                    WHERE op_date BETWEEN ? AND ? AND voided_at IS NULL GROUP BY kind, method`).bind(`${m}-01`, `${m}-31`),
+    ctx.db.prepare('SELECT COALESCE(SUM(amount), 0) AS sum, COUNT(*) AS n FROM lessons WHERE lesson_date BETWEEN ? AND ? AND voided_at IS NULL').bind(`${m}-01`, `${m}-31`),
+  ]);
+  return json({ month: m, totals: totals.results, lessons: lessons.results[0] });
 }
 
 function range(ctx) {
@@ -405,6 +425,16 @@ async function existing(ctx, clientIds) {
   return results;
 }
 
+// Два одинаковых запроса пришли одновременно: второй упрётся в уникальный client_id, это не ошибка.
+async function saveOnce(ctx, statements) {
+  try {
+    return await ctx.db.batch(statements);
+  } catch (e) {
+    if (/UNIQUE constraint failed: \w+\.client_id/.test(e?.message)) return null;
+    throw e;
+  }
+}
+
 async function addPayments(ctx) {
   const data = await body(ctx);
   if (!Array.isArray(data.rows) || !data.rows.length || data.rows.length > 100) fail('Добавьте хотя бы одну оплату');
@@ -475,11 +505,12 @@ async function addPayments(ctx) {
       .bind(r.client_id, r.method, r.amount, ctx.user.id, r.key, r.op_date, r.comment, r.signature, r.paper_signed, photoId, at),
   );
   // batch в D1 выполняется одной транзакцией: либо весь акт, либо ничего.
-  const results = await ctx.db.batch([
+  const results = await saveOnce(ctx, [
     ...[...fresh].map(([key, name]) =>
       ctx.db.prepare('INSERT INTO students (name, name_key, created_at) VALUES (?, ?, ?) ON CONFLICT(name_key) DO NOTHING').bind(name, key, at)),
     ...inserts,
   ]);
+  if (!results) return json({ ids: (await existing(ctx, ids)).map((d) => d.id).sort((a, b) => a - b) });
   return json({ ids: results.slice(-rows.length).map((r) => r.meta.last_row_id) }, 201);
 }
 
@@ -594,8 +625,12 @@ function studentOf(r) {
   if (name.length < 2) fail('Укажите фамилию и имя');
   return { name, key: nameKey(name), grp: text(r.grp, 60), phone: text(r.phone, 30) };
 }
-function chargeOf(v, label) {
-  if (!Number.isSafeInteger(v) || v < 0 || v > MAX_AMOUNT) fail(`Неверная сумма: ${label}`);
+function priceOf(v) {
+  if (!Number.isSafeInteger(v) || v < 0 || v > MAX_AMOUNT) fail('Неверная цена занятия');
+  return v;
+}
+function openingOf(v) {
+  if (!Number.isSafeInteger(v) || Math.abs(v) > MAX_AMOUNT) fail('Неверный остаток на начало учёта');
   return v;
 }
 
@@ -604,9 +639,8 @@ async function addStudents(ctx) {
   if (!Array.isArray(data.students) || !data.students.length || data.students.length > 300) fail('Добавьте хотя бы одного ученика');
   const list = data.students.map((r) => ({
     ...studentOf(r),
-    fee: chargeOf(r.fee ?? 0, 'стоимость месяца'),
-    opening: chargeOf(r.opening ?? 0, 'долг на начало'),
-    from: r.from ? monthOf(r.from) : ctx.today.slice(0, 7),
+    price: r.price === null || r.price === undefined ? null : priceOf(r.price),
+    opening: openingOf(r.opening ?? 0),
   }));
   if (new Set(list.map((s) => s.key)).size !== list.length) fail('Одно и то же имя в списке дважды');
   const at = now();
@@ -615,61 +649,112 @@ async function addStudents(ctx) {
   const fresh = list.filter((s) => !keys.has(s.key));
   const skipped = list.filter((s) => keys.has(s.key)).map((s) => s.name);
   if (!fresh.length) fail(list.length === 1 ? 'Ученик с таким именем уже есть. Добавьте отчество или группу к имени.' : 'Все эти ученики уже есть в списке', 409);
-  const charge = (s, kind, month, amount) =>
-    ctx.db.prepare('INSERT INTO charges (student_id, kind, month, amount, created_by, created_at) SELECT id, ?, ?, ?, ?, ? FROM students WHERE name_key = ?')
-      .bind(kind, month, amount, ctx.user.id, at, s.key);
+  const charge = (s, kind, amount) =>
+    ctx.db.prepare('INSERT INTO charges (student_id, kind, amount, created_by, created_at) SELECT id, ?, ?, ?, ? FROM students WHERE name_key = ?')
+      .bind(kind, amount, ctx.user.id, at, s.key);
   await ctx.db.batch(
     fresh.flatMap((s) => [
       ctx.db.prepare('INSERT INTO students (name, name_key, grp, phone, created_at) VALUES (?, ?, ?, ?, ?)').bind(s.name, s.key, s.grp, s.phone, at),
-      ...(s.fee ? [charge(s, 'fee', s.from, s.fee)] : []),
-      ...(s.opening ? [charge(s, 'opening', null, s.opening)] : []),
+      ...(s.price !== null ? [charge(s, 'price', s.price)] : []),
+      ...(s.opening ? [charge(s, 'opening', s.opening)] : []),
     ]),
   );
   return json({ added: fresh.length, skipped }, 201);
 }
 
 async function editStudent(ctx, id) {
-  const s = studentOf(await body(ctx));
+  const data = await body(ctx);
+  const s = studentOf(data);
   const clash = await ctx.db.prepare('SELECT 1 FROM students WHERE name_key = ? AND id <> ?').bind(s.key, id).first();
   if (clash) fail('Ученик с таким именем уже есть', 409);
   const result = await ctx.db
-    .prepare('UPDATE students SET name = ?, name_key = ?, grp = ?, phone = ? WHERE id = ?')
-    .bind(s.name, s.key, s.grp, s.phone, id)
+    .prepare('UPDATE students SET name = ?, name_key = ?, grp = ?, phone = ?, active = ? WHERE id = ?')
+    .bind(s.name, s.key, s.grp, s.phone, data.active === false ? 0 : 1, id)
     .run();
   if (!result.meta.changes) fail('Ученик не найден', 404);
   return json({ ok: true });
 }
 
-// Меняет начисления: новая стоимость с месяца, сумма за один месяц, уход или возвращение ученика.
+// Новая цена действует на занятия, отмеченные после неё. Прошлые занятия не пересчитываются.
 async function addCharge(ctx, id) {
   const data = await body(ctx);
-  const student = await ctx.db.prepare('SELECT id FROM students WHERE id = ?').bind(id).first();
+  if (data.kind !== 'price' && data.kind !== 'opening') fail('Неверный запрос');
+  const amount = data.kind === 'price' ? priceOf(data.amount) : openingOf(data.amount);
+  const note = text(data.note, 300);
+  const student = await ctx.db
+    .prepare('SELECT s.id, (SELECT amount FROM charges WHERE student_id = s.id AND kind = ? ORDER BY id DESC LIMIT 1) AS previous FROM students s WHERE s.id = ?')
+    .bind(data.kind, id)
+    .first();
   if (!student) fail('Ученик не найден', 404);
-  const leaving = data.kind === 'leave';
-  const kind = leaving ? 'fee' : data.kind;
-  if (!['opening', 'fee', 'month'].includes(kind)) fail('Неверный запрос');
-  const month = kind === 'opening' ? null : monthOf(data.month);
-  const amount = leaving ? 0 : chargeOf(data.amount, 'начисление');
-  const note = leaving ? 'Больше не ходит' : text(data.note, 300);
+  const previous = student.previous ?? (data.kind === 'opening' ? 0 : null);
+  if (previous !== null && amount < previous && !note) fail('Сумма уменьшается. Напишите причину, её увидит владелец.');
+  await ctx.db
+    .prepare('INSERT INTO charges (student_id, kind, amount, previous, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, data.kind, amount, previous, note, ctx.user.id, now())
+    .run();
+  return json({ ok: true });
+}
 
-  const { results: charges } = await ctx.db.prepare('SELECT kind, month, amount, note FROM charges WHERE student_id = ? ORDER BY id').bind(id).all();
-  const current = ctx.today.slice(0, 7);
-  let previous;
-  if (kind === 'opening') previous = charges.findLast((c) => c.kind === 'opening')?.amount ?? 0;
-  else {
-    const until = month > current ? month : current;
-    previous = ledger(charges, 0, until).lines.find((l) => l.month === month)?.charge ?? 0;
-  }
-  if (amount < previous && !note) fail('Сумма уменьшается. Напишите причину, её увидит владелец.');
-  // Новая стоимость действует на всё время вперёд, поэтому более поздние значения гасим ею же.
-  const later = kind === 'fee' ? [...new Set(charges.filter((c) => c.kind === 'fee' && c.month > month).map((c) => c.month))] : [];
-  const add = (m) =>
-    ctx.db.prepare('INSERT INTO charges (student_id, kind, month, amount, previous, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, kind, m, amount, m === month ? previous : null, note, ctx.user.id, now());
-  await ctx.db.batch([
-    ...[month, ...later].map(add),
-    ctx.db.prepare('UPDATE students SET active = ? WHERE id = ?').bind(leaving ? 0 : 1, id),
+// ---------- занятия ----------
+
+async function listLessons(ctx) {
+  const [from, to] = range(ctx);
+  const { results } = await ctx.db
+    .prepare(`SELECT l.id, l.student_id, s.name AS student, l.grp, l.lesson_date, l.amount FROM lessons l JOIN students s ON s.id = l.student_id
+              WHERE l.lesson_date BETWEEN ? AND ? AND l.voided_at IS NULL ORDER BY l.lesson_date DESC, l.grp, s.name_key LIMIT 5000`)
+    .bind(from, to)
+    .all();
+  return json({ lessons: results });
+}
+
+async function addLessons(ctx) {
+  const data = await body(ctx);
+  const clientId = clientIdOf(data.client_id);
+  const date = dateOf(ctx, data.date);
+  const ids = data.student_ids;
+  if (!Array.isArray(ids) || !ids.length) fail('Отметьте, кто был на занятии');
+  if (ids.length > 100 || new Set(ids).size !== ids.length || !ids.every(Number.isInteger)) fail('Неверный запрос');
+
+  const list = JSON.stringify(ids);
+  const [students, done, same] = await ctx.db.batch([
+    ctx.db.prepare(`SELECT s.id, s.name, s.grp, s.active, (SELECT amount FROM charges WHERE student_id = s.id AND kind = 'price' ORDER BY id DESC LIMIT 1) AS price
+                    FROM students s WHERE s.id IN (SELECT value FROM json_each(?))`).bind(list),
+    ctx.db.prepare("SELECT COUNT(*) AS n FROM lessons WHERE client_id IN (SELECT ? || '-' || value FROM json_each(?))").bind(clientId, list),
+    ctx.db.prepare(`SELECT DISTINCT s.name FROM lessons l JOIN students s ON s.id = l.student_id
+                    WHERE l.lesson_date = ? AND l.voided_at IS NULL AND l.student_id IN (SELECT value FROM json_each(?))`).bind(date, list),
   ]);
+  if (done.results[0].n) return json({ added: ids.length });
+  if (students.results.length !== ids.length || students.results.some((s) => !s.active)) fail('Список учеников изменился, обновите страницу', 409);
+  const unpriced = students.results.filter((s) => s.price === null).map((s) => s.name);
+  if (unpriced.length) fail(`Сначала укажите цену занятия: ${unpriced.join(', ')}`);
+  if (same.results.length && data.allow_duplicates !== true) fail('За этот день занятие уже отмечено', 409, { already: same.results.map((s) => s.name) });
+
+  const at = now();
+  await saveOnce(ctx, students.results.map((s) =>
+    ctx.db.prepare('INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(`${clientId}-${s.id}`, s.id, s.grp, date, s.price, ctx.user.id, at)));
+  return json({ added: ids.length }, 201);
+}
+
+// Убирает занятие или меняет его сумму. Прежняя запись остаётся в истории с причиной.
+async function changeLesson(ctx, id) {
+  const data = await body(ctx);
+  const reason = text(data.reason, 300);
+  if (reason.length < 3) fail('Напишите причину, она останется в истории');
+  const amount = data.amount === null || data.amount === undefined ? null : priceOf(data.amount);
+  const lesson = await ctx.db.prepare('SELECT * FROM lessons WHERE id = ?').bind(id).first();
+  if (!lesson) fail('Занятие не найдено', 404);
+  if (amount === lesson.amount) fail('Сумма не изменилась');
+  const at = now();
+  const results = await ctx.db.batch([
+    ctx.db.prepare('UPDATE lessons SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ? AND voided_at IS NULL').bind(at, ctx.user.id, reason, id),
+    // changes() = 1, только если предыдущая команда действительно отменила запись.
+    ...(amount === null ? [] : [
+      ctx.db.prepare(`INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, note, replaces_id, created_by, created_at)
+                      SELECT ?, student_id, grp, lesson_date, ?, ?, id, ?, ? FROM lessons WHERE id = ? AND changes() = 1`)
+        .bind(crypto.randomUUID(), amount, reason, ctx.user.id, at, id)]),
+  ]);
+  if (!results[0].meta.changes) fail('Это занятие уже изменили, обновите страницу', 409);
   return json({ ok: true });
 }
 
@@ -757,6 +842,7 @@ async function editSettings(ctx) {
   const school = text(data.school, 80) || fail('Укажите название школы');
   const currency = text(data.currency, 5) || fail('Укажите валюту');
   const put = (k, v) => ctx.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, v);
-  await ctx.db.batch([put('school', school), put('currency', currency)]);
+  const details = ['seller', 'tax_id', 'address', 'phone'].map((k) => put(k, text(data[k], 120)));
+  await ctx.db.batch([put('school', school), put('currency', currency), ...details]);
   return json({ ok: true });
 }
