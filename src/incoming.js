@@ -1,6 +1,6 @@
 // Поступления, которые пришли сами: платежи из банка и строки с фото ведомостей.
 // Понятные сразу становятся оплатой ученика, остальные ждут человека в «Разобрать».
-import { findStudents, payerKey, personIn } from './match.js';
+import { findStudents, journalKey, matchJournal, payerKey, personIn } from './match.js';
 import { bankReady, BankError, fetchCredits } from './privat.js';
 import { recognizeAct } from './recognize.js';
 import { body, fail, json, MAX_AMOUNT, now, putSetting, shiftDay, text } from './util.js';
@@ -28,8 +28,8 @@ async function save(db, rows) {
   for (let i = 0; i < statements.length; i += size) await db.batch(statements.slice(i, i + size).flat());
 }
 
-const loadStudents = async (db) => (await db
-  .prepare(`SELECT id, name, grp, active, (SELECT amount FROM charges WHERE student_id = students.id AND kind = 'price' ORDER BY id DESC LIMIT 1) AS price
+export const loadStudents = async (db) => (await db
+  .prepare(`SELECT id, name, grp, active, (SELECT u.name FROM group_teachers g JOIN users u ON u.id = g.teacher_id WHERE g.grp = students.grp) AS teacher, (SELECT amount FROM charges WHERE student_id = students.id AND kind = 'price' ORDER BY id DESC LIMIT 1) AS price
             FROM students ORDER BY name_key`).all()).results;
 
 // ---------- банк ----------
@@ -95,6 +95,16 @@ export function decideBank(r, students, paidBefore, manual = []) {
 
 // ---------- ведомость с фото ----------
 
+/** Как узнавать людей из журнала: имена преподавателей и прошлые решения человека. */
+export async function journalRules(db) {
+  const [teachers, memory] = await db.batch([
+    db.prepare("SELECT name FROM users WHERE role = 'teacher'"),
+    db.prepare(`SELECT i.payer_key, MIN(o.student_id) AS student_id FROM incoming i JOIN operations o ON o.incoming_id = i.id
+                WHERE i.source = 'photo' AND o.voided_at IS NULL GROUP BY i.payer_key HAVING COUNT(DISTINCT o.student_id) = 1`),
+  ]);
+  return { teachers: teachers.results.map((t) => t.name), memory: new Map(memory.results.map((m) => [m.payer_key, m.student_id])) };
+}
+
 /** Читает ведомость и записывает понятные строки. Повторное фото той же страницы ничего не задваивает. */
 export async function recordSheet(ctx, photoId, userId) {
   const { db, env, today } = ctx;
@@ -103,7 +113,10 @@ export async function recordSheet(ctx, photoId, userId) {
   const [photo, students] = await Promise.all([db.prepare('SELECT data FROM photos WHERE id = ?').bind(photoId).first(), loadStudents(db)]);
   const active = students.filter((s) => s.active);
   const read = await recognizeAct(env, photo.data, active, today);
-  const since = shiftDay(today, -45);
+  const rules = await journalRules(db);
+  // Владелец может разрешить и старые страницы журнала, если заполняет учёт задним числом.
+  const from = ctx.settings.paper_from || shiftDay(today, -31);
+  const since = shiftDay(from, -14);
   const [paid, waiting] = await db.batch([
     db.prepare(`SELECT student_id, amount, op_date FROM operations WHERE kind = 'payment' AND method = 'cash' AND voided_at IS NULL AND op_date >= ?`).bind(since),
     db.prepare(`SELECT payer_key, amount, op_date FROM incoming WHERE source = 'photo' AND op_date >= ?`).bind(since),
@@ -116,9 +129,9 @@ export async function recordSheet(ctx, photoId, userId) {
     const date = r.date ?? read.act_date;
     const row = {
       external_id: `photo:${photoId}:${index}`, source: 'photo', amount: r.amount ?? 0, op_date: date ?? today,
-      payer: r.name, payer_key: payerKey(r.name), photo_id: photoId, user_id: userId, signed: r.signed, at,
+      payer: r.name, payer_key: journalKey(r.name, r.teacher), purpose: r.teacher ? `Преподаватель: ${r.teacher}` : '', photo_id: photoId, user_id: userId, signed: r.signed, at,
     };
-    const { student, reason } = decideRow(r, date, active, today);
+    const { student, reason } = decideRow(r, date, active, rules, from);
     const paidSame = (p) => student && p.student_id === student.id && p.amount === r.amount;
     if (date && paid.results.some((p) => paidSame(p) && p.op_date === date)) { result.repeated += 1; return; }
     if (r.amount && date && waiting.results.some((w) => w.payer_key === row.payer_key && w.amount === r.amount && w.op_date === date)) { result.repeated += 1; return; }
@@ -130,7 +143,7 @@ export async function recordSheet(ctx, photoId, userId) {
     row.hint_id = student?.id ?? null;
     row.student_id = row.reason ? null : student.id;
     rows.push(row);
-    if (row.student_id) result.saved.push({ name: student.name, amount: r.amount });
+    if (row.student_id) result.saved.push({ name: student.name, amount: r.amount, teacher: r.teacher });
     else result.review.push({ name: r.name || 'Имя не читается', amount: r.amount, reason: row.reason });
   });
   result.mismatch = Boolean(read.total && read.rows.every((r) => r.amount) && read.total !== read.rows.reduce((n, r) => n + r.amount, 0));
@@ -138,16 +151,13 @@ export async function recordSheet(ctx, photoId, userId) {
   return result;
 }
 
-function decideRow(r, date, students, today) {
-  const { strong } = findStudents(r.name, students);
-  const chosen = students.find((s) => s.id === r.student_id) ?? null;
-  const student = chosen ?? (strong.length === 1 ? strong[0] : null);
+function decideRow(r, date, students, { teachers, memory }, from) {
+  const { student, reason: who } = matchJournal(r, students, teachers, memory);
   const reason =
     !r.amount ? 'Сумма не читается'
     : r.uncertain ? r.note || 'Прочиталось неуверенно'
-    : !student ? 'Такого ученика нет в списке'
-    : chosen && strong.length && !strong.includes(chosen) ? 'Имя похоже на другого ученика'
-    : date && date < shiftDay(today, -31) ? 'Старая дата, возможно, уже учтено'
+    : who ? who
+    : date && date < from ? 'Старая дата, возможно, уже учтено'
     : student.price && r.amount > student.price * 20 ? 'Необычно большая сумма'
     : '';
   return { student, reason };

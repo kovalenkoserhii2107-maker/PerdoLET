@@ -2,7 +2,7 @@ import { $, $$, api, capital, dateFull, dateName, html, icon, METHODS, money, mo
 import { app, go, logout, render } from './app.js';
 import { inboxNotice, syncBank, bankStatus } from './inbox.js';
 import { debtorsNotice } from './reports.js';
-import { importSheet, moneyInput, proof, readMoney } from './students.js';
+import { importSheet, schoolFileSheet, moneyInput, proof, readMoney } from './students.js';
 
 let span = 'day';
 const SPANS = { day: 'Сегодня', week: '7 дней', month: 'Месяц' };
@@ -35,7 +35,8 @@ export async function cashScreen(main) {
       <div><dt>Проведено занятий: ${report.lessons.n}</dt><dd>${money(report.lessons.sum)}</dd></div>
       <div><dt>Расходы</dt><dd>${money(sum('expense'))}</dd></div><div><dt>Возвраты</dt><dd>${money(sum('refund'))}</dd></div></dl>`}
 
-    <div class="rows reports"><a class="row" href="#debtors"><span class="row-main"><b>Должники</b><small>У кого не оплачены занятия на конец месяца</small></span></a>
+    <div class="rows reports"><a class="row" href="#table"><span class="row-main"><b>Оплаты по группам</b><small>Кто заплатил в этом месяце, когда и сколько</small></span></a>
+      <a class="row" href="#debtors"><span class="row-main"><b>Должники</b><small>У кого не оплачены занятия на конец месяца</small></span></a>
       ${owner && html`<a class="row" href="#salary"><span class="row-main"><b>Зарплата преподавателей</b><small>Процент по числу детей в группе</small></span></a>`}</div>
 
     ${attention.length + changes.length > 0 && html`<details class="history attention"><summary>Стоит проверить: ${attention.length + changes.length}</summary><ul>
@@ -120,7 +121,7 @@ export async function moreScreen(main) {
   const ROLES = { owner: 'Владелец', staff: 'Администратор', teacher: 'Преподаватель' };
   main.innerHTML = html`<div class="narrow">
     <header class="page-head"><a class="icon-btn" href="#students" aria-label="Назад">${icon('back')}</a><h1>Настройки</h1></header>
-    ${!teacher && html`<div class="rows"><button class="row" type="button" id="import"><span class="row-main"><b>Вставить список учеников</b><small>Из Excel или текстом</small></span></button>
+    ${!teacher && html`<div class="rows">${owner && html`<button class="row" type="button" id="schoolfile"><span class="row-main"><b>Загрузить группы из Excel</b><small>Преподаватели, группы и ученики из вашей таблицы</small></span></button>`}<button class="row" type="button" id="import"><span class="row-main"><b>Вставить список учеников</b><small>Из Excel или текстом</small></span></button>
       <a class="row" href="#blank"><span class="row-main"><b>Распечатать бланк акта</b><small>С именами учеников, чтобы заполнять ручкой и фотографировать</small></span></a></div>`}
     ${owner && html`<h2>Сотрудники</h2><div class="rows">${users.map((u) => html`<div class="row"><span class="row-main"><b>${u.name}</b><small>${ROLES[u.role]}${u.telegram ? ', Telegram подключён' : ''}${u.active ? '' : ', вход закрыт'}</small></span><button class="link" type="button" data-user="${u.id}">Управлять</button></div>`)}</div>
       <div class="actions"><button class="btn" type="button" id="adduser">${icon('plus')}Добавить администратора</button><button class="btn" type="button" id="addteacher">${icon('plus')}Добавить преподавателя</button></div>
@@ -128,6 +129,7 @@ export async function moreScreen(main) {
       ${!app.state.bot ? html`<p class="muted">Бот ещё не подключён. Его добавляют при установке приложения.</p>`
         : !settings.bot ? html`<p>Сотрудник отправляет боту фото журнала, а программа записывает оплаты.</p><button class="btn" type="button" id="bot">Включить бота</button>`
         : html`<p>Бот @${settings.bot} работает. Чтобы подключить сотрудника, нажмите «Управлять» рядом с его именем.</p>`}
+      <form class="form" id="paper"><label>Записывать оплаты из журнала начиная с<input type="date" name="paper_from" max="${app.state.today}" value="${settings.paper_from ?? ''}"></label><p class="muted">Если дата не указана, записи старше месяца ждут вашей проверки. Укажите начало учебного года, чтобы загрузить старые страницы.</p><p class="error" role="alert"></p><button class="btn">Сохранить дату</button></form>
       <h2>ПриватБанк</h2>
       ${!app.state.bank ? html`<p class="muted">Банк ещё не подключён. Токен добавляют при установке приложения.</p>`
         : html`<p>${bankStatus()} Платежи загружаются сами каждые 10 минут.</p>
@@ -140,6 +142,8 @@ export async function moreScreen(main) {
   if (!teacher) $('#import').onclick = importSheet;
   $('#exit').onclick = logout;
   if (!owner) return;
+  $('#schoolfile').onclick = schoolFileSheet;
+  onSubmit($('#paper'), async ({ paper_from }) => { await api('PATCH', '/api/settings', { ...settings, paper_from }); toast('Сохранено'); render(); });
   if ($('#bot')) $('#bot').onclick = async (e) => { e.target.disabled = true; try { await api('POST', '/api/bot', {}); toast('Бот включён'); } catch (err) { toast(err.message); } render(); };
   if ($('#bank')) onSubmit($('#bank'), async ({ from }) => syncBank($('#bank .btn'), from));
   const showCode = (name, code) => openSheet(`Код входа: ${name}`, html`<p class="code">${code}</p><p>Передайте код лично. Его нужно ввести один раз на каждом телефоне или компьютере. После закрытия окна код больше не покажется, но можно выдать новый.</p>`, () => $('#sheet').addEventListener('close', render, { once: true }));
@@ -147,7 +151,7 @@ export async function moreScreen(main) {
     onSubmit($('form', d), async ({ name }) => { const { code } = await api('POST', '/api/users', { name, role: 'staff' }); showCode(name, code); }));
   $('#addteacher').onclick = () => openSheet('Новый преподаватель', html`<form class="form"><label>Имя<input name="name" required maxlength="80"></label><p class="muted">Преподаватель отмечает, кто был на занятии. Оплаты, долги и кассу он не видит.</p><p class="error" role="alert"></p><button class="btn primary big">Создать код входа</button></form>`, (d) =>
     onSubmit($('form', d), async ({ name }) => { const { code } = await api('POST', '/api/users', { name, role: 'teacher' }); showCode(name, code); }));
-  onSubmit($('#school'), async (data) => { await api('PATCH', '/api/settings', data); toast('Сохранено'); render(); });
+  onSubmit($('#school'), async (data) => { await api('PATCH', '/api/settings', { ...data, paper_from: settings.paper_from }); toast('Сохранено'); render(); });
   $$('[data-user]', main).forEach((b) => { b.onclick = () => {
     const u = users.find((x) => x.id === Number(b.dataset.user));
     const linkSheet = (url) => openSheet(`Telegram: ${u.name}`, html`<p>Откройте эту ссылку на телефоне сотрудника и нажмите «Старт». Ссылка работает один раз в течение 7 дней, никому другому её не отправляйте.</p><form class="form"><label>Ссылка<input name="url" readonly value="${url}"></label><p class="error" role="alert"></p><button class="btn primary big">Скопировать ссылку</button></form>`, (d) =>

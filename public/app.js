@@ -3,7 +3,7 @@ import { studentsScreen, payScreen, actScreen } from './students.js';
 import { cashScreen, printScreen, blankScreen, moreScreen } from './cash.js';
 import { photoScreen } from './photo.js';
 import { inboxScreen } from './inbox.js';
-import { debtorsScreen, salaryScreen } from './reports.js';
+import { debtorsScreen, salaryScreen, tableScreen } from './reports.js';
 import { lessonScreen, lessonsScreen } from './lessons.js';
 
 export const app = { state: null };
@@ -30,6 +30,7 @@ const ROUTES = [
   [/^#cash$/, cashScreen, 'cash'],
   [/^#inbox$/, inboxScreen, 'inbox'],
   [/^#debtors(?:-(\d{4}-\d\d))?$/, debtorsScreen, 'report'],
+  [/^#table(?:-(\d{4}-\d\d))?$/, tableScreen, 'report'],
   [/^#salary(?:-(\d{4}-\d\d))?$/, salaryScreen, 'report'],
   [/^#more$/, moreScreen, 'more'],
   [/^#print-(\d{4}-\d\d-\d\d)-(\d{4}-\d\d-\d\d)$/, printScreen, 'print'],

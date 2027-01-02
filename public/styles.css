@@ -195,8 +195,16 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .act-photo.tall img { max-height: 46vh; object-fit: contain; }
 .from-bank { overflow-wrap: anywhere; margin-top: 14px; }
 
-.rows + .muted { margin-top: 12px; }
+.rows + .muted, .rows + .note, .rows + .btn { margin-top: 12px; }
 .muted + .form { margin-top: 16px; }
+
+/* группа в таблице оплат */
+.group { border-bottom: 1px solid var(--line); }
+.group summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; cursor: pointer; list-style: none; }
+.group summary::-webkit-details-marker { display: none; }
+.group summary b { color: var(--pen); }
+.group summary .row-main { display: grid; gap: 2px; min-width: 0; }
+.group .rows { margin: 0 0 14px 14px; }
 
 /* отчёты */
 .reports { margin-top: 24px; }

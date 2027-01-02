@@ -36,3 +36,11 @@ export function plural(n, one, few, many) {
   return `${n} ${a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many}`;
 }
 export const putSetting = (db, k, v) => db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, v);
+
+// 12 знаков по 5 бит: 60 бит случайности, подобрать перебором через сеть нельзя.
+const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+export function newCode() {
+  const raw = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => ALPHABET[b & 31]).join('');
+  return raw.match(/.{4}/g).join('-');
+}
+export const codeHash = (code) => sha256(`code:${code.toUpperCase().replace(/[^0-9A-Z]/g, '')}`);

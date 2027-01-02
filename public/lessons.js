@@ -1,8 +1,9 @@
 import { $, $$, api, capital, closeSheet, dateName, html, icon, money, onSubmit, openSheet, plural, shiftDate, toast, today, uid } from './lib.js';
 import { app, go, render } from './app.js';
-import { balanceText } from './students.js';
+import { balanceText, moneyInput, picker, readMoney } from './students.js';
 
-const groups = () => [...Map.groupBy(app.state.students.filter((s) => s.active), (s) => s.grp)]
+// Группа видна, даже если все её ученики числятся в другой.
+const groups = () => [...new Map([...app.state.groups.map((g) => [g.grp, []]), ...Map.groupBy(app.state.students.filter((s) => s.active), (s) => s.grp)])]
   .map(([name, students]) => ({ name, students })).sort((a, b) => (!a.name - !b.name) || a.name.localeCompare(b.name, 'ru'));
 const teaching = () => app.state.user.role === 'teacher';
 const teachers = () => (app.state.users ?? []).filter((u) => u.role === 'teacher' && u.active);
@@ -57,14 +58,17 @@ export async function lessonScreen(main, index) {
   if (!date || date > today.date) date = today.date;
   const clientId = uid();
   let duplicates = false;
+  const pupil = (s) => html`<label class="row tick ${s.price === null ? 'off' : ''}"><input type="checkbox" name="who" value="${s.id}" ${s.price !== null && html`checked`} ${s.price === null && html`disabled`}>
+          <span class="row-main"><b>${s.name}</b><small>${s.price === null ? (teaching() ? 'Нет цены, скажите администратору' : html`<a class="link" href="#s-${s.id}">Укажите цену занятия</a>`) : !teaching() && balanceText(s)}</small></span>${!teaching() && html`<span class="row-sum muted">${s.price === null ? '' : money(s.price)}</span>`}</label>`;
   main.innerHTML = html`<div class="narrow">
     <header class="page-head"><a class="icon-btn" href="#lessons" aria-label="Назад">${icon('back')}</a><h1>${title(group.name)}</h1></header>
     <form class="form">
       <div class="field"><label for="day">Когда было занятие</label><input id="day" type="date" name="date" required max="${today.date}" value="${date}"></div>
       ${!teaching() && teachers().length > 0 && html`<label>Кто провёл<select name="teacher_id"><option value="">${own(group.name) ? 'Постоянный преподаватель' : 'Не указан'}</option>${teachers().map((t) => html`<option value="${t.id}" ${t.id === own(group.name) && html`selected`}>${t.name}</option>`)}</select></label>`}
       <fieldset><legend>Кто был</legend><p class="muted">${teaching() ? 'Снимите отметку с тех, кого не было.' : 'Снимите отметку, если за занятие не нужно платить.'}</p>
-        <div class="rows">${group.students.map((s) => html`<label class="row tick ${s.price === null ? 'off' : ''}"><input type="checkbox" name="who" value="${s.id}" ${s.price !== null && html`checked`} ${s.price === null && html`disabled`}>
-          <span class="row-main"><b>${s.name}</b><small>${s.price === null ? (teaching() ? 'Нет цены, скажите администратору' : html`<a class="link" href="#s-${s.id}">Укажите цену занятия</a>`) : !teaching() && balanceText(s)}</small></span>${!teaching() && html`<span class="row-sum muted">${s.price === null ? '' : money(s.price)}</span>`}</label>`)}</div></fieldset>
+        <div class="rows">${group.students.map(pupil)}</div>
+        ${!teaching() && group.students.some((s) => s.price === null) && html`<button class="btn" type="button" id="groupprice">Указать цену всей группе</button>`}
+        <button class="btn add" type="button" id="guest">${icon('plus')}Добавить ученика из другой группы</button></fieldset>
       <p class="error" role="alert"></p><button class="btn primary big" type="submit" id="save"></button>
     </form></div>`;
   const form = $('form', main);
@@ -72,9 +76,20 @@ export async function lessonScreen(main, index) {
   const update = () => { const n = checked().length; $('#save').textContent = n ? `Отметить занятие, ${plural(n, 'ученик', 'ученика', 'учеников')}` : 'Никто не отмечен'; $('#save').disabled = !n; };
   form.addEventListener('change', () => { date = form.date.value || today.date; duplicates = false; update(); });
   update();
+  $('#guest').onclick = () => openSheet('Ученик из другой группы', html`<form class="form"><div class="field"><label for="guestname">Кто пришёл</label><div class="picker"><input id="guestname" autocomplete="off" placeholder="Начните вводить фамилию"><div class="picker-list" hidden></div></div></div><p class="error" role="alert"></p></form>`, (d) => {
+    picker($('#guestname', d), $('.picker-list', d), {
+      onPick: (s) => {
+        if (!form.querySelector(`[name=who][value="${s.id}"]`)) $('fieldset .rows', form).insertAdjacentHTML('beforeend', String(pupil(s)));
+        $('#sheet').close(); update();
+      },
+      onNew: () => { $('.error', d).textContent = 'Такого ученика нет в списке. Сначала добавьте его в разделе «Ученики».'; },
+    });
+  });
+  if ($('#groupprice')) $('#groupprice').onclick = () => openSheet('Цена занятия', html`<form class="form"><p>${title(group.name)}. Цену получат ученики, у которых её ещё нет. Скидку можно указать потом в карточке ученика.</p><label>Сколько стоит одно занятие${moneyInput('amount', 0)}</label><p class="error" role="alert"></p><button class="btn primary big">Сохранить цену</button></form>`, (d) =>
+    onSubmit($('form', d), async (data) => { const { changed } = await api('POST', '/api/groups/price', { grp: group.name, amount: readMoney(data.amount) }); toast(`Цена указана: ${plural(changed, 'ученик', 'ученика', 'учеников')}`); render(); }));
   onSubmit(form, async (data) => {
     try {
-      const { added } = await api('POST', '/api/lessons', { client_id: clientId, date: data.date, student_ids: checked(), teacher_id: Number(data.teacher_id) || null, allow_duplicates: duplicates });
+      const { added } = await api('POST', '/api/lessons', { client_id: clientId, date: data.date, student_ids: checked(), grp: group.name, teacher_id: Number(data.teacher_id) || null, allow_duplicates: duplicates });
       toast(`Занятие отмечено: ${plural(added, 'ученик', 'ученика', 'учеников')}`);
       date = null;
       go('#lessons');

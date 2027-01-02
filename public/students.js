@@ -1,6 +1,7 @@
 import { $, $$, amount, api, blobUrl, capital, closeSheet, dateFull, dateName, dateShort, html, icon, money, onSubmit, openSheet,
   METHODS, parseMoney, plural, searchKey, signaturePad, toast, today, uid } from './lib.js';
 import { app, go, render, student } from './app.js';
+import { parseSchool, readXlsx } from './schoolfile.js';
 import { inboxNotice } from './inbox.js';
 import { debtorsNotice } from './reports.js';
 import { oneLessonSheet } from './lessons.js';
@@ -267,6 +268,35 @@ export function parseList(textValue) {
     else students.push({ name, grp, price: p, opening: minus ? 0 - o : o });
   });
   return { students, bad };
+}
+
+/** Загрузка файла, в котором школа ведёт группы. Сначала показываем, что в нём нашлось. */
+export function schoolFileSheet() {
+  openSheet('Загрузить группы из Excel', html`<form class="form"><p>Подойдёт таблица, где над каждым списком указаны «Преподаватель» и «Группа». Программа добавит преподавателей, группы, имена и телефоны.</p>
+    <label class="btn big">Выбрать файл<input class="sr" type="file" accept=".xlsx"></label><div id="found"></div><p class="error" role="alert"></p><button class="btn primary big" id="load" hidden>Загрузить</button></form>`, (d) => {
+    let found = null;
+    $('input[type=file]', d).onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      found = null; $('.error', d).textContent = ''; $('#found', d).innerHTML = ''; $('#load', d).hidden = true;
+      try {
+        found = parseSchool(await readXlsx(await file.arrayBuffer()));
+        if (!found.groups.length) throw new Error('В файле не нашлось групп. Над каждым списком должны быть строки «Преподаватель» и «Группа».');
+      } catch (err) { $('.error', d).textContent = err.message; return; }
+      const teachers = Map.groupBy(found.groups, (g) => g.teacher);
+      const total = found.groups.reduce((n, g) => n + g.students.length, 0);
+      $('#found', d).innerHTML = html`<div class="rows">${[...teachers].map(([t, gs]) => html`<div class="row"><span class="row-main"><b>${t || 'Преподаватель не указан'}</b><small>${plural(gs.length, 'группа', 'группы', 'групп')}, ${plural(gs.reduce((n, g) => n + g.students.length, 0), 'ученик', 'ученика', 'учеников')}</small></span></div>`)}</div>
+        ${found.twice.length > 0 && html`<p class="note"><b>Записаны в двух группах:</b> ${found.twice.map((t) => t.name).join(', ')}. Каждый появится один раз, в большей группе. В другой группе его можно добавить при отметке занятия.</p>`}
+        ${found.payments && html`<p class="note">Оплаты из файла не загружаются, только списки.</p>`}`;
+      $('#load', d).textContent = `Загрузить: ${plural(total, 'ученик', 'ученика', 'учеников')}`;
+      $('#load', d).hidden = false;
+    };
+    onSubmit($('form', d), async () => {
+      const r = await api('POST', '/api/school', { groups: found.groups });
+      toast(`Добавлено: ${plural(r.students, 'ученик', 'ученика', 'учеников')}${r.skipped ? `. Уже были в списке: ${r.skipped}` : ''}`);
+      filter = 'all'; query = ''; closeSheet(); go('#students');
+    });
+  });
 }
 
 export function importSheet() {

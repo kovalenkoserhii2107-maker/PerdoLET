@@ -1,4 +1,4 @@
-import { $, $$, amount, api, html, icon, money, onSubmit, parseMoney, plural, searchKey, shrinkPhoto, today, toast, uid } from './lib.js';
+import { $, $$, amount, api, dateName, html, icon, money, onSubmit, parseMoney, plural, searchKey, shrinkPhoto, today, toast, uid } from './lib.js';
 import { app, go, student } from './app.js';
 import { picker } from './students.js';
 
@@ -45,7 +45,7 @@ function review(step, url, photoId, read, warning) {
     <p class="${warning ? 'note' : 'muted'}">${warning || 'Сверьте имена и суммы с фото. Жёлтым отмечено то, что прочиталось неуверенно.'}</p>
     <form class="form"><div id="lines"></div>
       <button class="btn add" type="button" id="more">${icon('plus')}Добавить строку</button>
-      <label>Дата акта<input type="date" name="op_date" max="${today.date}" value="${read.act_date ?? today.date}"></label>
+      <label>${rows.some((r) => r.date) ? 'Дата для строк, где её нет' : 'Дата акта'}<input type="date" name="op_date" max="${today.date}" value="${read.act_date ?? today.date}"></label>
       <p class="note" id="total" hidden></p><p class="error" role="alert"></p><button class="btn primary big" type="submit" id="save"></button></form>`;
   const form = $('form', step);
   const lines = $('#lines', step);
@@ -71,7 +71,7 @@ function review(step, url, photoId, read, warning) {
       const name = $('.picker input', el);
       const who = () => {
         const s = r.student_id && student(r.student_id);
-        $('.who', el).textContent = s ? (s.debt ? `долг ${money(s.debt)}` : 'долга нет') : r.name ? 'новый ученик' : '';
+        $('.who', el).textContent = [r.date && dateName(r.date), r.teacher, s ? (s.debt ? `долг ${money(s.debt)}` : 'долга нет') : r.name && 'новый ученик'].filter(Boolean).join(', ');
         $('.who', el).classList.toggle('debt', Boolean(s?.debt));
       };
       picker(name, $('.picker-list', el), {
@@ -96,7 +96,7 @@ function review(step, url, photoId, read, warning) {
     try {
       const { ids } = await api('POST', '/api/payments', {
         photo_id: photoId, allow_duplicates: duplicates,
-        rows: rows.map((r) => ({ client_id: r.client_id, student_id: r.student_id, new_name: r.name, amount: r.amount, method: 'cash', op_date, paper_signed: r.signed })),
+        rows: rows.map((r) => ({ client_id: r.client_id, student_id: r.student_id, new_name: r.name, amount: r.amount, method: 'cash', op_date: r.date ?? op_date, paper_signed: r.signed })),
       });
       toast(`Записано: ${plural(ids.length, 'оплата', 'оплаты', 'оплат')}`);
       go('#cash');
@@ -111,5 +111,5 @@ function review(step, url, photoId, read, warning) {
 function toRow(r) {
   const s = r.student_id && student(r.student_id);
   const same = s || app.state.students.find((x) => searchKey(x.name) === searchKey(r.name ?? ''));
-  return { client_id: uid(), student_id: same?.id ?? null, name: same?.name ?? r.name ?? '', amount: r.amount ?? null, signed: r.signed ?? false, uncertain: r.uncertain ?? false, note: r.note ?? '' };
+  return { client_id: uid(), student_id: same?.id ?? null, name: same?.name ?? r.name ?? '', amount: r.amount ?? null, signed: r.signed ?? false, uncertain: r.uncertain ?? false, note: r.note ?? '', date: r.date ?? null, teacher: r.teacher ?? '' };
 }

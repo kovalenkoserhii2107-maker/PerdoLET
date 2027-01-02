@@ -235,3 +235,41 @@ test('преподаватель отмечает занятия и не вид�
   const debtors = (await owner('GET', `/api/debtors?m=${m}`)).data.debtors;
   assert.ok(debtors.length && debtors.every((d) => d.debt > 0));
 });
+
+test('группы из файла: повтор не задваивает, цена ставится группе, можно отметить гостя', async () => {
+  const groups = [{ grp: 'Лис, W1', teacher: 'Лисовская Б. Б.', price: null, students: [{ name: 'Перец Ян', phone: '050' }, { name: 'Гай Юля' }] }, { grp: 'Лис, W2', teacher: 'Лисовская Б. Б.', price: 400 * K, students: [{ name: 'Сыч Ян' }, { name: 'Бойко София' }] }];
+  assert.deepEqual((await owner('POST', '/api/school', { groups })).data, { teachers: 1, students: 3, skipped: 1 });
+  assert.deepEqual((await owner('POST', '/api/school', { groups })).data, { teachers: 0, students: 0, skipped: 4 });
+  assert.equal((await find('Сыч Ян')).price, 400 * K);
+  assert.equal((await owner('POST', '/api/groups/price', { grp: 'Лис, W1', amount: 250 * K })).data.changed, 2);
+  assert.equal((await owner('POST', '/api/groups/price', { grp: 'Лис, W1', amount: 1 })).data.changed, 0, 'уже указанные цены не меняются');
+  const guest = await find('Сыч Ян');
+  assert.equal((await owner('POST', '/api/lessons', { client_id: uid(), student_ids: [guest.id], grp: 'Лис, W1' })).status, 201);
+  const { lessons } = (await owner('GET', `/api/lessons?from=${today}&to=${today}`)).data;
+  const held = lessons.find((l) => l.student_id === guest.id);
+  assert.deepEqual([held.grp, held.teacher, held.amount], ['Лис, W1', 'Лисовская Б. Б.', 400 * K]);
+});
+
+test('страница журнала: фамилия и преподаватель, память о выборе человека, старые даты по разрешению', async () => {
+  const line = (name, teacher, amount, date = today) => ({ date, name, teacher, student_id: null, amount, signed: true, uncertain: false, note: null });
+  sheets = [sheet([line('Перець', 'Лис.', 1000), line('Гой', 'Лис.', 900), line('Сыч', 'Мар.', 800)])];
+  await tell(photo(23));
+  assert.match(last(), /Записал 1 оплату/);
+  const open = (await inbox()).open;
+  const guy = open.find((r) => r.payer === 'Гой');
+  assert.match(guy.reason, /Похоже на: Гай Юля/);
+  assert.match(open.find((r) => r.payer === 'Сыч').reason, /«Мар\.» нет в списке/);
+  assert.equal((await owner('POST', `/api/incoming/${guy.id}/assign`, { client_id: uid(), student_id: guy.hint_id, amount: guy.amount })).status, 201);
+  const old = shift(today, -60);
+  sheets = [sheet([line('Гой', 'Лисов.', 900, shift(today, -3)), line('Перець', 'Лис.', 1000, old)])];
+  await tell(photo(29));
+  assert.match(last(), /Гай Юля: 900/);
+  assert.match(last(), /Перець, 1\s000\s₴\. Старая дата/);
+  const { settings } = await state();
+  assert.equal((await owner('PATCH', '/api/settings', { ...settings, paper_from: shift(today, -90) })).status, 200);
+  sheets = [sheet([line('Перець', 'Лис.', 1100, old)])];
+  await tell(photo(31));
+  assert.match(last(), /Перец Ян: 1\s100/);
+  const { payments } = (await owner('GET', `/api/table?m=${old.slice(0, 7)}`)).data;
+  assert.ok(payments.some((p) => p.amount === 1100 * K && p.op_date === old));
+});

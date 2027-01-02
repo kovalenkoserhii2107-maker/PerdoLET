@@ -3,9 +3,11 @@ import { accounts, PAID, settled } from './accounts.js';
 import { debtors, editTeacher, monthOf, salary, sendDebtors, setLessonTeacher } from './reports.js';
 import { recognizeAct, RecognizeError } from './recognize.js';
 import { bankReady } from './privat.js';
-import { assignIncoming, checkSheet, closeIncoming, inboxCount, listIncoming, reopenIncoming, syncBank, syncNow } from './incoming.js';
+import { importSchool, priceGroup, table } from './school.js';
+import { matchJournal } from './match.js';
+import { assignIncoming, checkSheet, closeIncoming, inboxCount, journalRules, listIncoming, loadStudents, reopenIncoming, syncBank, syncNow } from './incoming.js';
 import { botReady, connectBot, linkUser, notify, retrySheets, unlinkUser, webhook } from './telegram.js';
-import { body, fail, HttpError, json, MAX_AMOUNT, money, nameKey, now, putSetting, randomHex, sha256, text } from './util.js';
+import { body, codeHash, fail, HttpError, json, MAX_AMOUNT, money, nameKey, newCode, now, putSetting, randomHex, sha256, text } from './util.js';
 
 const SESSION_DAYS = 90;
 const MAX_PHOTO = 1_400_000; // в base64 это меньше предела строки D1 (2 МБ)
@@ -65,6 +67,9 @@ const routes = [
   ['GET', /^\/api\/photos\/(\d+)$/, getPhoto],
   ['POST', /^\/api\/photos\/(\d+)\/recognize$/, recognizePhoto],
   ['GET', /^\/api\/debtors$/, debtors],
+  ['GET', /^\/api\/table$/, table],
+  ['POST', /^\/api\/school$/, importSchool, 'owner'],
+  ['POST', /^\/api\/groups\/price$/, priceGroup],
   ['GET', /^\/api\/salary$/, salary, 'owner'],
   ['POST', /^\/api\/teachers\/(\d+)$/, editTeacher, 'owner'],
   ['POST', /^\/api\/lessons\/teacher$/, setLessonTeacher, 'owner'],
@@ -142,14 +147,6 @@ async function loadSettings(db) {
   const { results } = await db.prepare('SELECT key, value FROM settings').all();
   return { ...DEFAULTS, ...Object.fromEntries(results.map((r) => [r.key, r.value])) };
 }
-
-// 12 знаков по 5 бит: 60 бит случайности, подобрать перебором через сеть нельзя.
-const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-function newCode() {
-  const raw = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => ALPHABET[b & 31]).join('');
-  return raw.match(/.{4}/g).join('-');
-}
-const codeHash = (code) => sha256(`code:${code.toUpperCase().replace(/[^0-9A-Z]/g, '')}`);
 
 function cookie(ctx, value, maxAge) {
   return `kassa=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
@@ -715,6 +712,8 @@ async function addLessons(ctx) {
   const data = await body(ctx);
   const clientId = clientIdOf(data.client_id);
   const date = dateOf(ctx, data.date);
+  // Группа занятия: ученик мог прийти и в чужую группу.
+  const grp = typeof data.grp === 'string' ? text(data.grp, 60) : null;
   const ids = data.student_ids;
   if (!Array.isArray(ids) || !ids.length) fail('Отметьте, кто был на занятии');
   if (ids.length > 100 || new Set(ids).size !== ids.length || !ids.every(Number.isInteger)) fail('Неверный запрос');
@@ -742,7 +741,7 @@ async function addLessons(ctx) {
   await saveOnce(ctx, students.results.map((s) =>
     ctx.db.prepare(`INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, teacher_id, created_by, created_at)
                     VALUES (?, ?, ?, ?, ?, COALESCE(?, (SELECT teacher_id FROM group_teachers WHERE grp = ?)), ?, ?)`)
-      .bind(`${clientId}-${s.id}`, s.id, s.grp, date, s.price, teacher, s.grp, ctx.user.id, at)));
+      .bind(`${clientId}-${s.id}`, s.id, grp ?? s.grp, date, s.price, teacher, grp ?? s.grp, ctx.user.id, at)));
   return json({ added: ids.length }, 201);
 }
 
@@ -807,8 +806,12 @@ async function getPhoto(ctx, id) {
 async function recognizePhoto(ctx, id) {
   if (!ctx.env.ANTHROPIC_API_KEY) fail('Распознавание не подключено. Введите строки вручную.', 503);
   const photo = await photoFor(ctx, id, 'data');
-  const { results } = await ctx.db.prepare('SELECT id, name, grp FROM students WHERE active = 1 ORDER BY name_key').all();
-  return json(await recognizeAct(ctx.env, photo.data, results, ctx.today));
+  const students = (await loadStudents(ctx.db)).filter((s) => s.active);
+  const [read, { teachers, memory }] = await Promise.all([recognizeAct(ctx.env, photo.data, students, ctx.today), journalRules(ctx.db)]);
+  return json({ ...read, rows: read.rows.map((r) => {
+    const { student, reason } = matchJournal(r, students, teachers, memory);
+    return { ...r, student_id: student?.id ?? null, uncertain: r.uncertain || Boolean(reason), note: r.note || reason };
+  }) });
 }
 
 // ---------- сотрудники и настройки ----------
@@ -857,6 +860,8 @@ async function editSettings(ctx) {
   const currency = text(data.currency, 5) || fail('Укажите валюту');
   const put = (k, v) => putSetting(ctx.db, k, v);
   const details = ['seller', 'tax_id', 'address', 'phone'].map((k) => put(k, text(data[k], 120)));
-  await ctx.db.batch([put('school', school), put('currency', currency), ...details]);
+  const from = text(data.paper_from, 10);
+  if (from && (!/^20\d{2}-\d{2}-\d{2}$/.test(from) || from > ctx.today)) fail('Выберите дату не позже сегодняшней');
+  await ctx.db.batch([put('school', school), put('currency', currency), put('paper_from', from), ...details]);
   return json({ ok: true });
 }

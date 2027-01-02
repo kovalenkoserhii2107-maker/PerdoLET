@@ -1,4 +1,4 @@
-import { $, $$, api, capital, closeSheet, html, icon, money, monthFull, onSubmit, openSheet, plural, thisMonth, toast, today } from './lib.js';
+import { $, $$, api, capital, closeSheet, dateName, html, icon, METHODS, money, monthFull, onSubmit, openSheet, plural, thisMonth, toast, today } from './lib.js';
 import { app, go, render } from './app.js';
 
 const shiftMonth = (m, n) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + n, 1)).toISOString().slice(0, 7);
@@ -39,6 +39,29 @@ export async function debtorsScreen(main, m = closingMonth() ?? thisMonth()) {
     const list = `${capital(name)}, не оплатили:\n${debtors.map((d) => `${d.name}: ${money(d.debt)}`).join('\n')}\nВсего: ${money(total)}`;
     try { await navigator.clipboard.writeText(list); toast('Список скопирован'); } catch { toast('Телефон не дал скопировать. Распечатайте список.'); }
   };
+}
+
+/** Таблица, к которой привыкли в школе: преподаватель, группа, ученик, дата, сумма, способ. */
+export async function tableScreen(main, m = closingMonth() ?? thisMonth()) {
+  const { payments } = await api('GET', `/api/table?m=${m}`);
+  const paid = Map.groupBy(payments, (p) => p.student_id);
+  const sum = (list) => list.reduce((n, p) => n + (p.kind === 'payment' ? p.amount : -p.amount), 0);
+  const of = (s) => paid.get(s.id) ?? [];
+  const lead = new Map(app.state.groups.map((g) => [g.grp, g.teacher_id]));
+  const names = new Map((app.state.users ?? []).map((u) => [u.id, u.name]));
+  const students = app.state.students.filter((s) => s.active || paid.has(s.id));
+  const groups = [...Map.groupBy(students, (s) => s.grp)].map(([grp, list]) => ({ grp, list, teacher: names.get(lead.get(grp)) ?? '' }))
+    .sort((a, b) => (!a.teacher - !b.teacher) || a.teacher.localeCompare(b.teacher, 'ru') || a.grp.localeCompare(b.grp, 'ru', { numeric: true }));
+  const line = (s) => html`<a class="row" href="#s-${s.id}"><span class="row-main"><b>${s.name}</b><small>${of(s).length ? of(s).map((p) => `${p.kind === 'refund' ? 'возврат ' : ''}${dateName(p.op_date)}, ${METHODS[p.method].toLowerCase()}`).join('; ') : 'нет оплаты'}</small></span><span class="row-sum">${of(s).length > 0 && money(sum(of(s)))}</span></a>`;
+  main.innerHTML = html`<div class="narrow paper-list">
+    <header class="page-head"><a class="icon-btn no-print" href="#cash" aria-label="Назад">${icon('back')}</a><h1>Оплаты по группам</h1></header>
+    <div class="no-print">${monthSelect(m, 'table')}</div><p class="print-only">${app.state.settings.school}. ${capital(monthFull(m))}</p>
+    <p class="lead">Заплатили ${students.filter((s) => of(s).length).length} из ${students.length}, всего <b>${money(sum(payments))}</b></p>
+    ${[...Map.groupBy(groups, (g) => g.teacher)].map(([teacher, list]) => html`<section class="teacher"><h2>${teacher || 'Преподаватель не указан'}</h2>
+      ${list.map((g) => html`<details class="group"><summary><span class="row-main"><b>${g.grp || 'Без группы'}</b><small>Заплатили ${g.list.filter((s) => of(s).length).length} из ${g.list.length}</small></span><span class="row-sum">${money(sum(g.list.flatMap(of)))}</span></summary><div class="rows">${g.list.map(line)}</div></details>`)}</section>`)}
+    <div class="actions no-print"><button class="btn" type="button" id="print">${icon('print')}Распечатать</button></div></div>`;
+  wireMonth();
+  $('#print').onclick = () => { $$('details', main).forEach((d) => { d.open = true; }); window.print(); };
 }
 
 const percent = (p) => `${String(p).replace('.', ',')}%`;
