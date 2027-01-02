@@ -1,6 +1,8 @@
 import { $, $$, amount, api, blobUrl, capital, closeSheet, dateFull, dateName, dateShort, html, icon, money, onSubmit, openSheet,
-  parseMoney, plural, searchKey, signaturePad, toast, today, uid } from './lib.js';
+  METHODS, parseMoney, plural, searchKey, signaturePad, toast, today, uid } from './lib.js';
 import { app, go, render, student } from './app.js';
+import { inboxNotice } from './inbox.js';
+import { debtorsNotice } from './reports.js';
 import { oneLessonSheet } from './lessons.js';
 import { receiptView, sendReceipt } from './receipt.js';
 
@@ -36,6 +38,7 @@ export async function studentsScreen(main, id) {
         ${settingsLink()}
         <label class="search">${icon('search')}<input type="search" placeholder="Найти ученика" aria-label="Найти ученика" value="${query}" autocomplete="off"></label>
       </header>
+      ${inboxNotice()}${debtorsNotice()}
       <div class="segment" role="group" aria-label="Кого показать">
         <button type="button" data-filter="debt">Должны: ${debtors.length}</button>
         <button type="button" data-filter="all">Все: ${all.filter((s) => s.active).length}</button>
@@ -140,7 +143,7 @@ export const proof = (o) => (o.has_signature ? 'есть подпись' : o.pap
 function paymentRow(o) {
   const refund = o.kind === 'refund';
   return html`<a class="row ${o.voided_at ? 'voided' : ''}" href="#act-${o.id}">
-    <span class="row-main"><b>${capital(dateName(o.op_date))}</b><small>${refund ? 'Возврат' : o.method === 'cash' ? 'Наличные' : 'Карта'}${o.voided_at ? ', отменено' : refund ? `, ${o.comment}` : o.method === 'cash' ? `, ${proof(o)}` : ''}</small></span>
+    <span class="row-main"><b>${capital(dateName(o.op_date))}</b><small>${refund ? 'Возврат' : METHODS[o.method]}${o.voided_at ? ', отменено' : refund ? `, ${o.comment}` : o.method === 'cash' ? `, ${proof(o)}` : ''}</small></span>
     <span class="row-sum">${refund ? '−' : ''}${money(o.amount)}</span></a>`;
 }
 
@@ -347,6 +350,7 @@ function payForm(s) {
       <label><input type="radio" name="method" value="cash" checked><span>Наличные</span></label><label><input type="radio" name="method" value="card"><span>Карта</span></label></div>
     <div class="field" id="sign"><div class="field-head"><span>Подпись плательщика</span><button class="link" type="button" id="clear" hidden>Стереть</button></div>
       <div class="pad"><canvas aria-label="Поле для подписи"></canvas><span>Распишитесь здесь пальцем</span></div></div>
+    ${app.state.bank && html`<p class="muted" id="cardhint" hidden>Переводы на счёт школы программа запишет сама. Здесь отмечайте только оплату картой через терминал.</p>`}
     <details><summary>Другая дата или комментарий</summary>
       <label>Дата оплаты<input type="date" name="op_date" max="${today.date}" value="${today.date}"></label>
       <label>Комментарий<input name="comment" maxlength="300"></label></details>
@@ -380,7 +384,7 @@ function wirePay(main, s) {
   sum.oninput = update;
   sum.onfocus = () => sum.select();
   $$('[data-sum]', form).forEach((b) => { b.onclick = () => { sum.value = amount(Number(b.dataset.sum)); update(); }; });
-  form.addEventListener('change', () => { $('#sign').hidden = form.method.value === 'card'; });
+  form.addEventListener('change', () => { $('#sign').hidden = form.method.value === 'card'; if ($('#cardhint')) $('#cardhint').hidden = form.method.value !== 'card'; });
   update();
 
   const save = async (data) => {
@@ -433,6 +437,7 @@ export async function actScreen(main, id) {
       ${refunded > 0 && html`<p class="note">По этому чеку возвращено ${money(refunded)}</p>`}
       ${o.kind === 'payment' && o.method === 'cash' && !o.signature && !o.paper_signed && html`<p class="note">${capital(proof(o))}</p>`}
       ${o.voided_at && html`<p class="void-note"><b>Отменено</b> ${o.voided_by}, ${dateName(o.voided_at.slice(0, 10))}: ${o.void_reason}</p>`}
+      ${o.method === 'bank' && o.kind === 'payment' && html`<p class="muted from-bank">Платёж из банка. ${o.payer || 'Плательщик не указан'}${o.purpose && `: ${o.purpose}`}</p>`}
       ${o.photo_id && html`<div class="act-photo" id="photo"></div>`}</div>
     <div class="actions no-print">
       ${receipt && !o.voided_at && html`<button class="btn ${fresh ? 'primary' : ''}" type="button" id="send">Отправить чек</button>`}

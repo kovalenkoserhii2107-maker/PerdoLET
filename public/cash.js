@@ -1,5 +1,7 @@
-import { $, $$, api, capital, dateFull, dateName, html, icon, money, monthFull, onSubmit, openSheet, closeSheet, plural, shiftDate, signatureSvg, thisMonth, toast, today, uid } from './lib.js';
+import { $, $$, api, capital, dateFull, dateName, html, icon, METHODS, money, monthFull, onSubmit, openSheet, closeSheet, plural, shiftDate, signatureSvg, thisMonth, toast, today, uid } from './lib.js';
 import { app, go, logout, render } from './app.js';
+import { inboxNotice, syncBank, bankStatus } from './inbox.js';
+import { debtorsNotice } from './reports.js';
 import { importSheet, moneyInput, proof, readMoney } from './students.js';
 
 let span = 'day';
@@ -11,8 +13,8 @@ export async function cashScreen(main) {
   const owner = user.role === 'owner';
   const [from, to] = bounds();
   const [{ operations }, report] = await Promise.all([api('GET', `/api/operations?from=${from}&to=${to}`), owner && api('GET', `/api/month?m=${thisMonth()}`)]);
-  const others = users.filter((u) => u.active && u.id !== user.id);
-  const holders = owner ? users.filter((u) => u.id !== user.id && (u.active || u.balance)) : [];
+  const others = users.filter((u) => u.active && u.id !== user.id && u.role !== 'teacher');
+  const holders = owner ? users.filter((u) => u.id !== user.id && u.role !== 'teacher' && (u.active || u.balance)) : [];
   const sum = (kind, method) => (report?.totals ?? []).filter((t) => t.kind === kind && (!method || t.method === method)).reduce((n, t) => n + t.sum, 0);
   const taken = (method) => operations.filter((o) => !o.voided_at && o.kind === 'payment' && o.method === method).reduce((n, o) => n + o.amount, 0);
 
@@ -23,21 +25,25 @@ export async function cashScreen(main) {
       ${others.length > 0 && html`<button class="btn" type="button" id="handover">Сдать деньги</button>`}
       <button class="btn" type="button" id="count">Пересчитать кассу</button></div></section>
 
+    ${inboxNotice()}${debtorsNotice()}
     ${incoming.map((o) => html`<section class="incoming"><div><b>${o.holder} передаёт вам ${money(o.amount)}</b><small>Пересчитайте деньги и подтвердите</small></div>
       <div class="actions"><button class="btn primary" type="button" data-confirm="${o.id}">Получил</button><button class="btn" type="button" data-reject="${o.id}">Не получил</button></div></section>`)}
 
-    ${holders.length > 0 && html`<h2>Наличные у сотрудников</h2><div class="rows">${holders.map((u) => html`<div class="row"><span class="row-main"><b>${u.name}</b></span><span class="row-sum ${u.balance < 0 ? 'debt' : ''}">${money(u.balance)}</span></div>`)}</div>`}
+    ${holders.length > 0 && html`<h2>Наличные у сотрудников</h2><div class="rows">${holders.map((u) => html`<div class="row"><span class="row-main"><b>${u.name}</b></span><span class="row-sum ${u.balance < 0 ? 'debt' : ''}">${money(u.balance)}</span>${u.balance > 0 && html`<button class="link" type="button" data-collect="${u.id}">Забрать</button>`}</div>`)}</div>`}
 
-    ${owner && html`<h2>${capital(monthFull(thisMonth()))}</h2><dl class="facts month-facts"><div><dt>Принято наличными</dt><dd>${money(sum('payment', 'cash'))}</dd></div><div><dt>Принято на карту</dt><dd>${money(sum('payment', 'card'))}</dd></div>
+    ${owner && html`<h2>${capital(monthFull(thisMonth()))}</h2><dl class="facts month-facts"><div><dt>Принято наличными</dt><dd>${money(sum('payment', 'cash'))}</dd></div><div><dt>Поступило на счёт</dt><dd>${money(sum('payment', 'bank'))}</dd></div><div><dt>Принято картой</dt><dd>${money(sum('payment', 'card'))}</dd></div>
       <div><dt>Проведено занятий: ${report.lessons.n}</dt><dd>${money(report.lessons.sum)}</dd></div>
       <div><dt>Расходы</dt><dd>${money(sum('expense'))}</dd></div><div><dt>Возвраты</dt><dd>${money(sum('refund'))}</dd></div></dl>`}
+
+    <div class="rows reports"><a class="row" href="#debtors"><span class="row-main"><b>Должники</b><small>У кого не оплачены занятия на конец месяца</small></span></a>
+      ${owner && html`<a class="row" href="#salary"><span class="row-main"><b>Зарплата преподавателей</b><small>Процент по числу детей в группе</small></span></a>`}</div>
 
     ${attention.length + changes.length > 0 && html`<details class="history attention"><summary>Стоит проверить: ${attention.length + changes.length}</summary><ul>
       ${attention.map((o) => html`<li><a href="#act-${o.id}">${o.voided_at ? `Отменено: ${o.student ?? o.comment}, ${money(Math.abs(o.amount))}` : o.kind === 'count' ? `${o.amount > 0 ? 'Излишек' : 'Недостача'} ${money(Math.abs(o.amount))}` : `Без подписи: ${o.student}, ${money(o.amount)}`}</a><small>${o.voided_at ? `${o.voided_by}: ${o.void_reason}` : `${o.holder}, ${dateName(o.op_date)}${o.comment && `. ${o.comment}`}`}</small></li>`)}
       ${changes.map((c) => html`<li><a href="#s-${c.student_id}">${c.student}: ${changeText(c)}</a><small>${c.author}, ${dateName(c.created_at.slice(0, 10))}${c.note && `. ${c.note}`}</small></li>`)}</ul></details>`}
 
     <div class="journal-head"><h2>Движение денег</h2><div class="segment" role="group" aria-label="За какое время">${Object.entries(SPANS).map(([k, v]) => html`<button type="button" data-span="${k}" aria-pressed="${k === span}">${v}</button>`)}</div></div>
-    ${operations.length ? html`<p class="muted">Принято наличными ${money(taken('cash'))}${taken('card') ? `, на карту ${money(taken('card'))}` : ''}</p><div class="rows">${operations.map((o) => journalRow(o, user.id))}</div>
+    ${operations.length ? html`<p class="muted">Принято наличными ${money(taken('cash'))}${taken('card') ? `, картой ${money(taken('card'))}` : ''}${taken('bank') ? `, на счёт ${money(taken('bank'))}` : ''}</p><div class="rows">${operations.map((o) => journalRow(o, user.id))}</div>
       <p class="quiet"><a class="link" href="#print-${from}-${to}">Общий акт для печати</a> <a class="link" href="/api/export.csv?from=${from}&to=${to}" id="csv">Скачать для Excel</a></p>`
       : html`<p class="nothing">${span === 'day' ? 'Сегодня движения денег ещё не было.' : 'За это время записей нет.'}</p>`}
   </div>`;
@@ -58,6 +64,11 @@ export async function cashScreen(main) {
   if ($('#handover')) $('#handover').onclick = () => form('Сдать деньги', html`<label>Сколько отдаёте${moneyInput('amount', Math.max(0, free))}</label>
     <label>Кому<select name="to_id">${others.toSorted((a, b) => (b.role === 'owner') - (a.role === 'owner')).map((u) => html`<option value="${u.id}">${u.name}</option>`)}</select></label><p class="muted">Деньги уйдут из вашей кассы, когда получатель нажмёт «Получил».</p>`,
     (d) => ({ kind: 'handover', amount: readMoney(d.amount), to_id: Number(d.to_id) }), 'Сдать деньги');
+  $$('[data-collect]', main).forEach((b) => { b.onclick = () => {
+    const u = users.find((x) => x.id === Number(b.dataset.collect));
+    form(`Забрать деньги: ${u.name}`, html`<label>Сколько забираете${moneyInput('amount', u.balance)}</label><p class="muted">Пересчитайте деньги. Они перейдут в вашу кассу${u.telegram ? ', а сотруднику придёт сообщение в Telegram' : ''}.</p>`,
+      (d) => ({ kind: 'collect', from_id: u.id, amount: readMoney(d.amount) }), 'Деньги у меня');
+  }; });
   $('#count').onclick = () => {
     form('Пересчитать кассу', html`<p>По записям должно быть ${money(cash.balance)}.</p><label>Сколько насчитали${moneyInput('counted', 0)}</label><label>Если не сходится, почему<input name="comment" maxlength="300" placeholder="Не было сдачи"></label>`,
       (d) => ({ kind: 'count', counted: readMoney(d.counted || 'пусто', { zero: true }), expected: cash.balance, comment: d.comment }), 'Сохранить пересчёт');
@@ -73,7 +84,7 @@ function changeText(c) {
 function journalRow(o, me) {
   const received = o.kind === 'handover' && o.to_id === me;
   const title = { payment: o.student, refund: `Возврат: ${o.student}`, expense: o.comment, handover: received ? `Получено: ${o.holder}` : `Сдано: ${o.recipient}`, count: 'Пересчёт кассы' }[o.kind];
-  const note = o.voided_at ? 'отменено' : { payment: `${o.method === 'cash' ? `наличные, ${proof(o)}` : 'карта'}`, refund: o.comment, expense: 'расход', handover: o.confirmed_at ? 'подтверждено' : 'ждёт подтверждения', count: o.amount === 0 ? 'всё сошлось' : o.amount > 0 ? 'излишек' : 'недостача' }[o.kind];
+  const note = o.voided_at ? 'отменено' : { payment: o.method === 'cash' ? `наличные, ${proof(o)}` : METHODS[o.method].toLowerCase(), refund: o.comment, expense: 'расход', handover: o.confirmed_at ? 'подтверждено' : 'ждёт подтверждения', count: o.amount === 0 ? 'всё сошлось' : o.amount > 0 ? 'излишек' : 'недостача' }[o.kind];
   const plus = o.kind === 'payment' || received || (o.kind === 'count' && o.amount > 0);
   const value = o.kind === 'count' && !o.amount ? money(o.counted) : `${plus ? '+' : '−'}${money(Math.abs(o.amount))}`;
   return html`<a class="row ${o.voided_at ? 'voided' : ''}" href="#act-${o.id}"><span class="row-main"><b>${title}</b><small>${capital(span === 'day' ? note : `${dateName(o.op_date)}, ${note}`)}</small></span><span class="row-sum ${plus && !o.voided_at ? 'ok' : ''}">${value}</span></a>`;
@@ -105,28 +116,49 @@ export async function blankScreen(main) {
 export async function moreScreen(main) {
   const { user, users, settings } = app.state;
   const owner = user.role === 'owner';
+  const teacher = user.role === 'teacher';
+  const ROLES = { owner: 'Владелец', staff: 'Администратор', teacher: 'Преподаватель' };
   main.innerHTML = html`<div class="narrow">
     <header class="page-head"><a class="icon-btn" href="#students" aria-label="Назад">${icon('back')}</a><h1>Настройки</h1></header>
-    <div class="rows"><button class="row" type="button" id="import"><span class="row-main"><b>Вставить список учеников</b><small>Из Excel или текстом</small></span></button>
-      <a class="row" href="#blank"><span class="row-main"><b>Распечатать бланк акта</b><small>С именами учеников, чтобы заполнять ручкой и фотографировать</small></span></a></div>
-    ${owner && html`<h2>Сотрудники</h2><div class="rows">${users.map((u) => html`<div class="row"><span class="row-main"><b>${u.name}</b><small>${u.role === 'owner' ? 'Владелец' : 'Администратор'}${u.active ? '' : ', вход закрыт'}</small></span><button class="link" type="button" data-user="${u.id}">Управлять</button></div>`)}</div>
-      <div class="actions"><button class="btn" type="button" id="adduser">${icon('plus')}Добавить администратора</button></div>
+    ${!teacher && html`<div class="rows"><button class="row" type="button" id="import"><span class="row-main"><b>Вставить список учеников</b><small>Из Excel или текстом</small></span></button>
+      <a class="row" href="#blank"><span class="row-main"><b>Распечатать бланк акта</b><small>С именами учеников, чтобы заполнять ручкой и фотографировать</small></span></a></div>`}
+    ${owner && html`<h2>Сотрудники</h2><div class="rows">${users.map((u) => html`<div class="row"><span class="row-main"><b>${u.name}</b><small>${ROLES[u.role]}${u.telegram ? ', Telegram подключён' : ''}${u.active ? '' : ', вход закрыт'}</small></span><button class="link" type="button" data-user="${u.id}">Управлять</button></div>`)}</div>
+      <div class="actions"><button class="btn" type="button" id="adduser">${icon('plus')}Добавить администратора</button><button class="btn" type="button" id="addteacher">${icon('plus')}Добавить преподавателя</button></div>
+      <h2>Ведомости через Telegram</h2>
+      ${!app.state.bot ? html`<p class="muted">Бот ещё не подключён. Его добавляют при установке приложения.</p>`
+        : !settings.bot ? html`<p>Сотрудник отправляет боту фото журнала, а программа записывает оплаты.</p><button class="btn" type="button" id="bot">Включить бота</button>`
+        : html`<p>Бот @${settings.bot} работает. Чтобы подключить сотрудника, нажмите «Управлять» рядом с его именем.</p>`}
+      <h2>ПриватБанк</h2>
+      ${!app.state.bank ? html`<p class="muted">Банк ещё не подключён. Токен добавляют при установке приложения.</p>`
+        : html`<p>${bankStatus()} Платежи загружаются сами каждые 10 минут.</p>
+          <form class="form" id="bank"><label>Учитывать платежи начиная с<input type="date" name="from" required max="${app.state.today}" value="${settings.bank_from ?? app.state.today}"></label><p class="muted">Не выбирайте дату раньше начала учёта: старые платежи уже вошли в остатки учеников.</p><button class="btn">Загрузить платежи</button></form>`}
       <h2>Школа</h2><form class="form" id="school"><label>Название<input name="school" required maxlength="80" value="${settings.school}"></label><label>Валюта<input name="currency" required maxlength="5" value="${settings.currency}"></label>
       <h2>Данные для чека</h2><p class="muted">Заполненные строки появятся вверху каждого чека.</p>
       <label>Кто получает оплату<input name="seller" maxlength="120" value="${settings.seller}" placeholder="ФОП Иваненко И. И."></label><label>Налоговый код<input name="tax_id" maxlength="120" value="${settings.tax_id}"></label>
       <label>Адрес<input name="address" maxlength="120" value="${settings.address}"></label><label>Телефон<input name="phone" type="tel" maxlength="120" value="${settings.phone}"></label><p class="error" role="alert"></p><button class="btn">Сохранить</button></form>`}
     <p class="quiet">Вы вошли как ${user.name}. <button class="link" type="button" id="exit">Выйти</button></p></div>`;
-  $('#import').onclick = importSheet;
+  if (!teacher) $('#import').onclick = importSheet;
   $('#exit').onclick = logout;
   if (!owner) return;
+  if ($('#bot')) $('#bot').onclick = async (e) => { e.target.disabled = true; try { await api('POST', '/api/bot', {}); toast('Бот включён'); } catch (err) { toast(err.message); } render(); };
+  if ($('#bank')) onSubmit($('#bank'), async ({ from }) => syncBank($('#bank .btn'), from));
   const showCode = (name, code) => openSheet(`Код входа: ${name}`, html`<p class="code">${code}</p><p>Передайте код лично. Его нужно ввести один раз на каждом телефоне или компьютере. После закрытия окна код больше не покажется, но можно выдать новый.</p>`, () => $('#sheet').addEventListener('close', render, { once: true }));
   $('#adduser').onclick = () => openSheet('Новый администратор', html`<form class="form"><label>Имя<input name="name" required maxlength="80"></label><p class="muted">Администратор принимает оплаты, ведёт учеников и видит свою кассу.</p><p class="error" role="alert"></p><button class="btn primary big">Создать код входа</button></form>`, (d) =>
     onSubmit($('form', d), async ({ name }) => { const { code } = await api('POST', '/api/users', { name, role: 'staff' }); showCode(name, code); }));
+  $('#addteacher').onclick = () => openSheet('Новый преподаватель', html`<form class="form"><label>Имя<input name="name" required maxlength="80"></label><p class="muted">Преподаватель отмечает, кто был на занятии. Оплаты, долги и кассу он не видит.</p><p class="error" role="alert"></p><button class="btn primary big">Создать код входа</button></form>`, (d) =>
+    onSubmit($('form', d), async ({ name }) => { const { code } = await api('POST', '/api/users', { name, role: 'teacher' }); showCode(name, code); }));
   onSubmit($('#school'), async (data) => { await api('PATCH', '/api/settings', data); toast('Сохранено'); render(); });
   $$('[data-user]', main).forEach((b) => { b.onclick = () => {
     const u = users.find((x) => x.id === Number(b.dataset.user));
-    openSheet(u.name, html`<div class="stack"><form class="form" id="newcode"><p>Если телефон потерян или код узнал кто-то ещё, выдайте новый. Старый перестанет работать.</p><p class="error" role="alert"></p><button class="btn big">Выдать новый код</button></form>
+    const linkSheet = (url) => openSheet(`Telegram: ${u.name}`, html`<p>Откройте эту ссылку на телефоне сотрудника и нажмите «Старт». Ссылка работает один раз в течение 7 дней, никому другому её не отправляйте.</p><form class="form"><label>Ссылка<input name="url" readonly value="${url}"></label><p class="error" role="alert"></p><button class="btn primary big">Скопировать ссылку</button></form>`, (d) =>
+      onSubmit($('form', d), async () => { try { await navigator.clipboard.writeText(url); } catch { $('input', d).select(); throw new Error('Скопируйте выделенную ссылку вручную.'); } toast('Ссылка скопирована'); }));
+    openSheet(u.name, html`<div class="stack">${u.role === 'teacher' && html`<a class="btn big" href="#salary">Группы, проценты и зарплата</a>`}
+      ${u.role !== 'teacher' && u.active === 1 && settings.bot && html`<form class="form" id="tg"><p class="error" role="alert"></p><button class="btn big">${u.telegram ? 'Отключить Telegram' : 'Подключить Telegram'}</button></form>`}<form class="form" id="newcode"><p>Если телефон потерян или код узнал кто-то ещё, выдайте новый. Старый перестанет работать.</p><p class="error" role="alert"></p><button class="btn big">Выдать новый код</button></form>
       ${u.id !== user.id && html`<form class="form" id="toggle"><p class="error" role="alert"></p><button class="btn big">${u.active ? 'Закрыть вход' : 'Вернуть доступ'}</button></form>`}</div>`, (d) => {
+      if ($('#tg', d)) onSubmit($('#tg', d), async () => {
+        const r = await api('POST', `/api/users/${u.id}/telegram${u.telegram ? '/off' : ''}`, {});
+        if (r.url) linkSheet(r.url); else { toast('Telegram отключён'); render(); }
+      });
       onSubmit($('#newcode', d), async () => { const { code } = await api('POST', `/api/users/${u.id}/code`, {}); showCode(u.name, code); });
       if ($('#toggle', d)) onSubmit($('#toggle', d), async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); toast(u.active ? 'Вход закрыт' : 'Доступ возвращён'); render(); });
     });

@@ -3,3 +3,8 @@
 SETUP_CODE=
 # Ключ Claude API для распознавания фото. Без него строки с фото вводятся вручную.
 ANTHROPIC_API_KEY=
+# Бот для фотографий ведомостей: токен выдаёт @BotFather в Telegram.
+TELEGRAM_BOT_TOKEN=
+# ПриватБанк: токен «Автоклиента» из Приват24 для бизнеса и IBAN счёта школы (несколько через запятую).
+PRIVAT_TOKEN=
+PRIVAT_ACCOUNTS=

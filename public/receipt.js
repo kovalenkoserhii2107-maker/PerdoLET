@@ -1,4 +1,4 @@
-import { $, closeSheet, dateFull, html, icon, money, openSheet, signatureSvg, toast, today } from './lib.js';
+import { $, closeSheet, dateFull, html, icon, METHODS, money, openSheet, signatureSvg, toast, today } from './lib.js';
 import { app } from './app.js';
 import { sumInWords } from './words.js';
 
@@ -16,7 +16,7 @@ export function receiptData(o) {
     subject: o.kind === 'refund' ? `Возврат по чеку № ${o.parent_id}` : 'Занятия английским языком',
     sum: money(o.amount),
     words: sumInWords(o.amount, s.currency),
-    facts: [['Ученик', o.student], ['Оплата', o.method === 'cash' ? 'Наличные' : 'Карта'], [o.kind === 'refund' ? 'Вернул' : 'Принял', o.holder], ...(o.comment ? [['Комментарий', o.comment]] : [])],
+    facts: [['Ученик', o.student], ['Оплата', o.method === 'bank' ? 'На счёт в банке' : METHODS[o.method]], ...(o.method === 'bank' ? [] : [[o.kind === 'refund' ? 'Вернул' : 'Принял', o.holder]]), ...(o.comment ? [['Комментарий', o.comment]] : [])],
     signature: o.signature,
     paper: !o.signature && Boolean(o.paper_signed),
     voided: Boolean(o.voided_at),

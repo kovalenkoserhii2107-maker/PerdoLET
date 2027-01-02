@@ -2,6 +2,8 @@ import { $, api, html, icon, onSubmit, setCurrency, toast, today } from './lib.j
 import { studentsScreen, payScreen, actScreen } from './students.js';
 import { cashScreen, printScreen, blankScreen, moreScreen } from './cash.js';
 import { photoScreen } from './photo.js';
+import { inboxScreen } from './inbox.js';
+import { debtorsScreen, salaryScreen } from './reports.js';
 import { lessonScreen, lessonsScreen } from './lessons.js';
 
 export const app = { state: null };
@@ -26,12 +28,17 @@ const ROUTES = [
   [/^#lessons$/, lessonsScreen, 'lessons'],
   [/^#lesson-(\d+)$/, lessonScreen, 'lesson'],
   [/^#cash$/, cashScreen, 'cash'],
+  [/^#inbox$/, inboxScreen, 'inbox'],
+  [/^#debtors(?:-(\d{4}-\d\d))?$/, debtorsScreen, 'report'],
+  [/^#salary(?:-(\d{4}-\d\d))?$/, salaryScreen, 'report'],
   [/^#more$/, moreScreen, 'more'],
   [/^#print-(\d{4}-\d\d-\d\d)-(\d{4}-\d\d-\d\d)$/, printScreen, 'print'],
   [/^#blank$/, blankScreen, 'print'],
 ];
 
 function shell(place) {
+  // Преподаватель только отмечает занятия, разделы с деньгами ему не показываем.
+  if (app.state.user.role === 'teacher') return html`<main id="main" class="place-${place} solo" tabindex="-1"></main>`;
   const at = (p) => (place === p ? html`aria-current="page"` : '');
   return html`
     <nav class="nav" aria-label="Разделы">
@@ -58,7 +65,9 @@ export async function render() {
   }
   if (mine !== turn) return;
   const hash = location.hash;
-  const [pattern, screen, place] = ROUTES.find(([p]) => p.test(hash)) ?? ROUTES[0];
+  const teacher = app.state.user.role === 'teacher';
+  const routes = teacher ? ROUTES.filter(([, , p]) => ['lessons', 'lesson', 'more'].includes(p)) : ROUTES;
+  const [pattern, screen, place] = routes.find(([p]) => p.test(hash)) ?? routes[0];
   root.innerHTML = shell(place);
   const main = $('#main');
   const params = (hash.match(pattern) ?? []).slice(1);
@@ -67,7 +76,7 @@ export async function render() {
   } catch (e) {
     if (mine !== turn) return;
     console.error(e);
-    main.innerHTML = html`<div class="narrow"><h1>Не удалось открыть</h1><p>${e.message}</p><p><a class="btn" href="#students">К списку учеников</a></p></div>`;
+    main.innerHTML = html`<div class="narrow"><h1>Не удалось открыть</h1><p>${e.message}</p><p><a class="btn" href="#students">На главную</a></p></div>`;
   }
   if (shown !== hash) { if (shown !== null) scrollTo(0, 0); shown = hash; }
 }
@@ -116,7 +125,7 @@ export async function logout() {
 addEventListener('hashchange', render);
 // Вернулись в приложение на следующий день: обновить дату и долги, если ничего не вводится.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && app.state && /^$|^#(students|s-\d+|cash|lessons)$/.test(location.hash) && !$('#sheet').open) render();
+  if (!document.hidden && app.state && /^$|^#(students|s-\d+|cash|lessons|inbox)$/.test(location.hash) && !$('#sheet').open) render();
 });
 export const start = render;
 if (!globalThis.KASSA_DEMO) render();

@@ -1,28 +1,22 @@
 import { ledger } from './ledger.js';
+import { accounts, PAID, settled } from './accounts.js';
+import { debtors, editTeacher, monthOf, salary, sendDebtors, setLessonTeacher } from './reports.js';
 import { recognizeAct, RecognizeError } from './recognize.js';
+import { bankReady } from './privat.js';
+import { assignIncoming, checkSheet, closeIncoming, inboxCount, listIncoming, reopenIncoming, syncBank, syncNow } from './incoming.js';
+import { botReady, connectBot, linkUser, notify, retrySheets, unlinkUser, webhook } from './telegram.js';
+import { body, fail, HttpError, json, MAX_AMOUNT, money, nameKey, now, putSetting, randomHex, sha256, text } from './util.js';
 
 const SESSION_DAYS = 90;
-const MAX_AMOUNT = 100_000_000; // 1 000 000,00
 const MAX_PHOTO = 1_400_000; // в base64 это меньше предела строки D1 (2 МБ)
 const DEFAULTS = { school: 'Школа английского', currency: '₴', tz: 'Europe/Kyiv', seller: '', tax_id: '', address: '', phone: '' };
 
-class HttpError extends Error {
-  constructor(status, message, extra = {}) {
-    super(message);
-    this.status = status;
-    this.extra = extra;
-  }
-}
-const fail = (message, status = 400, extra) => {
-  throw new HttpError(status, message, extra);
-};
-
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, execution) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
-      return await route(request, env, url);
+      return await route(request, env, url, execution);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message, ...e.extra }, e.status);
       if (e instanceof RecognizeError) return json({ error: e.message }, 502);
@@ -30,18 +24,28 @@ export default {
       return json({ error: 'Сбой на сервере. Запись не сохранена, повторите.' }, 500);
     }
   },
+
+  // Каждые 10 минут: новые платежи из банка и фото, которые не прочитались с первого раза.
+  async scheduled(_event, env) {
+    const ctx = await context(env);
+    const jobs = [retrySheets(ctx), sendDebtors(ctx)];
+    if (bankReady(env) && ctx.settings.bank_from) jobs.push(syncBank(ctx));
+    for (const r of await Promise.allSettled(jobs)) if (r.status === 'rejected') console.error(r.reason?.message);
+  },
 };
 
-function json(data, status = 200, headers = {}) {
-  return Response.json(data, { status, headers: { 'cache-control': 'no-store', ...headers } });
+async function context(env) {
+  const settings = await loadSettings(env.DB);
+  return { env, db: env.DB, settings, today: new Intl.DateTimeFormat('en-CA', { timeZone: settings.tz }).format(new Date()) };
 }
 
 const routes = [
   ['GET', /^\/api\/status$/, status, 'public'],
   ['POST', /^\/api\/setup$/, setup, 'public'],
   ['POST', /^\/api\/login$/, login, 'public'],
-  ['POST', /^\/api\/logout$/, logout],
-  ['GET', /^\/api\/state$/, state],
+  ['POST', /^\/api\/telegram$/, webhook, 'telegram'],
+  ['POST', /^\/api\/logout$/, logout, 'teacher'],
+  ['GET', /^\/api\/state$/, state, 'teacher'],
   ['GET', /^\/api\/month$/, month, 'owner'],
   ['GET', /^\/api\/operations$/, listOperations],
   ['GET', /^\/api\/operations\/(\d+)$/, getOperation],
@@ -54,29 +58,44 @@ const routes = [
   ['GET', /^\/api\/students\/(\d+)$/, getStudent],
   ['PATCH', /^\/api\/students\/(\d+)$/, editStudent],
   ['POST', /^\/api\/students\/(\d+)\/charges$/, addCharge],
-  ['GET', /^\/api\/lessons$/, listLessons],
-  ['POST', /^\/api\/lessons$/, addLessons],
-  ['POST', /^\/api\/lessons\/(\d+)\/change$/, changeLesson],
+  ['GET', /^\/api\/lessons$/, listLessons, 'teacher'],
+  ['POST', /^\/api\/lessons$/, addLessons, 'teacher'],
+  ['POST', /^\/api\/lessons\/(\d+)\/change$/, changeLesson, 'teacher'],
   ['POST', /^\/api\/photos$/, addPhoto],
   ['GET', /^\/api\/photos\/(\d+)$/, getPhoto],
   ['POST', /^\/api\/photos\/(\d+)\/recognize$/, recognizePhoto],
+  ['GET', /^\/api\/debtors$/, debtors],
+  ['GET', /^\/api\/salary$/, salary, 'owner'],
+  ['POST', /^\/api\/teachers\/(\d+)$/, editTeacher, 'owner'],
+  ['POST', /^\/api\/lessons\/teacher$/, setLessonTeacher, 'owner'],
+  ['GET', /^\/api\/incoming$/, listIncoming],
+  ['POST', /^\/api\/incoming\/(\d+)\/assign$/, assignIncoming],
+  ['POST', /^\/api\/incoming\/(\d+)\/close$/, closeIncoming],
+  ['POST', /^\/api\/incoming\/(\d+)\/reopen$/, reopenIncoming],
+  ['POST', /^\/api\/sheets\/(\d+)\/check$/, checkSheet],
+  ['POST', /^\/api\/bank\/sync$/, syncNow, 'owner'],
+  ['POST', /^\/api\/bot$/, connectBot, 'owner'],
+  ['POST', /^\/api\/users\/(\d+)\/telegram$/, linkUser, 'owner'],
+  ['POST', /^\/api\/users\/(\d+)\/telegram\/off$/, unlinkUser, 'owner'],
   ['POST', /^\/api\/users$/, addUser, 'owner'],
   ['POST', /^\/api\/users\/(\d+)\/code$/, resetCode, 'owner'],
   ['PATCH', /^\/api\/users\/(\d+)$/, editUser, 'owner'],
   ['PATCH', /^\/api\/settings$/, editSettings, 'owner'],
 ];
 
-async function route(request, env, url) {
+async function route(request, env, url, execution) {
   for (const [method, pattern, handler, access] of routes) {
     const match = request.method === method && url.pathname.match(pattern);
     if (!match) continue;
     // Чужой сайт не может добавить этот заголовок без разрешения CORS.
+    // Telegram подтверждает себя отдельным секретом внутри webhook().
+    if (access === 'telegram') return webhook({ ...(await context(env)), request, url, execution });
     if (method !== 'GET' && request.headers.get('x-kassa') !== '1') fail('Запрос отклонён', 403);
-    const ctx = { request, env, db: env.DB, url, settings: await loadSettings(env.DB) };
-    ctx.today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.settings.tz }).format(new Date());
+    const ctx = { ...(await context(env)), request, url };
     if (access !== 'public') {
       ctx.user = await currentUser(ctx);
       if (!ctx.user) fail('Войдите по своему коду', 401);
+      if (ctx.user.role === 'teacher' && access !== 'teacher') fail('Доступно только администратору', 403);
       if (access === 'owner' && ctx.user.role !== 'owner') fail('Доступно только владельцу', 403);
     }
     return handler(ctx, match[1] && Number(match[1]));
@@ -85,15 +104,6 @@ async function route(request, env, url) {
 }
 
 // ---------- проверка ввода ----------
-
-async function body(ctx) {
-  const data = await ctx.request.json().catch(() => null);
-  if (!data || typeof data !== 'object' || Array.isArray(data)) fail('Неверный запрос');
-  return data;
-}
-const text = (v, max) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
-const nameKey = (s) => s.toLocaleLowerCase('uk').replace(/ё/g, 'е').replace(/[ʼ’`]/g, "'");
-const now = () => new Date().toISOString();
 
 function amountOf(v) {
   if (!Number.isSafeInteger(v) || v <= 0) fail('Укажите сумму больше нуля');
@@ -115,10 +125,6 @@ function dateOf(ctx, v) {
   if (v > ctx.today) fail('Дата ещё не наступила');
   return v;
 }
-function monthOf(v) {
-  if (typeof v !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(v)) fail('Укажите месяц');
-  return v;
-}
 function signatureOf(v) {
   if (v === undefined || v === null) return null;
   const ok =
@@ -135,11 +141,6 @@ function signatureOf(v) {
 async function loadSettings(db) {
   const { results } = await db.prepare('SELECT key, value FROM settings').all();
   return { ...DEFAULTS, ...Object.fromEntries(results.map((r) => [r.key, r.value])) };
-}
-
-async function sha256(value) {
-  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
-  return Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
 }
 
 // 12 знаков по 5 бит: 60 бит случайности, подобрать перебором через сеть нельзя.
@@ -166,7 +167,7 @@ async function currentUser(ctx) {
 }
 
 async function openSession(ctx, userId) {
-  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex');
+  const token = randomHex(32);
   const maxAge = SESSION_DAYS * 86400;
   await ctx.db.batch([
     ctx.db.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()),
@@ -224,10 +225,10 @@ async function logout(ctx) {
 
 const OP_SELECT = `SELECT o.id, o.kind, o.method, o.amount, o.holder_id, h.name AS holder, o.to_id, t.name AS recipient,
   o.student_id, s.name AS student, s.grp, o.parent_id, o.op_date, o.comment, o.counted,
-  o.signature IS NOT NULL AS has_signature, o.paper_signed, o.photo_id, o.created_at, o.confirmed_at,
+  o.signature IS NOT NULL AS has_signature, o.paper_signed, o.photo_id, o.created_at, i.payer, i.purpose, o.confirmed_at,
   o.voided_at, v.name AS voided_by, o.void_reason
   FROM operations o JOIN users h ON h.id = o.holder_id LEFT JOIN users t ON t.id = o.to_id
-  LEFT JOIN students s ON s.id = o.student_id LEFT JOIN users v ON v.id = o.voided_by`;
+  LEFT JOIN students s ON s.id = o.student_id LEFT JOIN users v ON v.id = o.voided_by LEFT JOIN incoming i ON i.id = o.incoming_id AND i.source = 'bank'`;
 
 const BALANCE = '(SELECT COALESCE(SUM(delta), 0) FROM cash_moves WHERE user_id = ?)';
 const PENDING = "(SELECT COALESCE(SUM(amount), 0) FROM operations WHERE holder_id = ? AND kind = 'handover' AND confirmed_at IS NULL AND voided_at IS NULL)";
@@ -238,11 +239,12 @@ async function cashOf(db, userId) {
 
 async function state(ctx) {
   const { db, user } = ctx;
+  if (user.role === 'teacher') return teacherState(ctx);
   const owner = user.role === 'owner';
   const since = new Date(Date.parse(ctx.today) - 14 * 86400_000).toISOString().slice(0, 10);
-  const [students, [cash, users, incoming, outgoing, attention, changes, lessonChanges]] = await Promise.all([studentsWithDebt(ctx), db.batch([
+  const [students, inbox, [cash, users, incoming, outgoing, attention, changes, lessonChanges, groups]] = await Promise.all([accounts(ctx), inboxCount(ctx), db.batch([
     db.prepare(`SELECT ${BALANCE} AS balance, ${PENDING} AS pending`).bind(user.id, user.id),
-    db.prepare(`SELECT id, name, role, active${owner ? ', (SELECT COALESCE(SUM(delta), 0) FROM cash_moves WHERE user_id = users.id) AS balance' : ''}
+    db.prepare(`SELECT id, name, role, active${owner ? ', telegram_id IS NOT NULL AS telegram, (SELECT COALESCE(SUM(delta), 0) FROM cash_moves WHERE user_id = users.id) AS balance' : ''}
                 FROM users ${owner ? '' : 'WHERE active = 1'} ORDER BY id`),
     db.prepare(`${OP_SELECT} WHERE o.kind = 'handover' AND o.to_id = ? AND o.confirmed_at IS NULL AND o.voided_at IS NULL ORDER BY o.id`).bind(user.id),
     db.prepare(`${OP_SELECT} WHERE o.kind = 'handover' AND o.holder_id = ? AND o.confirmed_at IS NULL AND o.voided_at IS NULL ORDER BY o.id`).bind(user.id),
@@ -265,15 +267,20 @@ async function state(ctx) {
                     FROM lessons l JOIN students s ON s.id = l.student_id JOIN users u ON u.id = l.voided_by LEFT JOIN lessons n ON n.replaces_id = l.id
                     WHERE l.voided_by <> ? AND substr(l.voided_at, 1, 10) >= ? AND COALESCE(n.amount, 0) < l.amount ORDER BY l.voided_at DESC LIMIT 30`).bind(user.id, since)
       : db.prepare('SELECT 1 WHERE 0'),
+    db.prepare('SELECT grp, teacher_id FROM group_teachers'),
   ])]);
   return json({
     user,
     settings: ctx.settings,
     today: ctx.today,
+    inbox,
+    groups: groups.results,
+    bank: bankReady(ctx.env),
+    bot: botReady(ctx.env),
     recognition: Boolean(ctx.env.ANTHROPIC_API_KEY),
     cash: cash.results[0],
     users: users.results,
-    students,
+    students: students.map(({ lines, ...s }) => s),
     incoming: incoming.results,
     outgoing: outgoing.results,
     attention: attention.results,
@@ -281,32 +288,13 @@ async function state(ctx) {
   });
 }
 
-const PAID = `SELECT student_id, SUM(CASE kind WHEN 'payment' THEN amount ELSE -amount END) AS paid,
-  MAX(CASE kind WHEN 'payment' THEN op_date END) AS last_payment
-  FROM operations WHERE kind IN ('payment', 'refund') AND voided_at IS NULL`;
-
-const settled = (charges) => ({
-  opening: charges.findLast((c) => c.kind === 'opening')?.amount ?? 0,
-  price: charges.findLast((c) => c.kind === 'price')?.amount ?? null,
-});
-
-async function studentsWithDebt(ctx) {
-  const [students, charges, lessons, paid] = await ctx.db.batch([
-    ctx.db.prepare('SELECT id, name, grp, phone, active FROM students ORDER BY name_key'),
-    ctx.db.prepare('SELECT student_id, kind, amount FROM charges ORDER BY id'),
-    ctx.db.prepare('SELECT id, student_id, lesson_date, amount FROM lessons WHERE voided_at IS NULL ORDER BY student_id, lesson_date, id'),
-    ctx.db.prepare(`${PAID} GROUP BY student_id`),
-  ]);
-  const chargesOf = Map.groupBy(charges.results, (c) => c.student_id);
-  const lessonsOf = Map.groupBy(lessons.results, (l) => l.student_id);
-  const money = new Map(paid.results.map((p) => [p.student_id, p]));
-  return students.results.map((s) => {
-    const p = money.get(s.id);
-    const own = lessonsOf.get(s.id) ?? [];
-    const { opening, price } = settled(chargesOf.get(s.id) ?? []);
-    const { debt, owed, advance, ahead } = ledger(opening, own, p?.paid ?? 0, price);
-    return { ...s, price, debt, owed, advance, ahead, last_payment: p?.last_payment ?? null, last_lesson: own.at(-1)?.lesson_date ?? null };
-  });
+// Преподаватель отмечает, кто был на занятии. Суммы, долги и телефоны ему не отправляются.
+async function teacherState(ctx) {
+  const { results } = await ctx.db.prepare(`SELECT id, name, grp, active, CASE WHEN EXISTS (SELECT 1 FROM charges WHERE student_id = students.id AND kind = 'price') THEN 0 END AS price
+    FROM students WHERE active = 1 ORDER BY name_key`).all();
+  const mine = await ctx.db.prepare('SELECT grp FROM group_teachers WHERE teacher_id = ?').bind(ctx.user.id).all();
+  const { school, currency } = ctx.settings;
+  return json({ groups: mine.results.map((g) => ({ grp: g.grp, teacher_id: ctx.user.id })), user: ctx.user, settings: { school, currency }, today: ctx.today, students: results });
 }
 
 async function getStudent(ctx, id) {
@@ -399,7 +387,7 @@ async function exportCsv(ctx) {
   const head = ['№', 'Дата', 'Тип', 'Ученик', 'Группа', 'Сумма', 'Способ', 'Касса', 'Кому передано', 'Подпись', 'Комментарий', 'Отменено', 'Внесено'];
   const rows = ops.reverse().map((o) => [
     o.id, o.op_date, KIND_NAMES[o.kind], o.student, o.grp, (o.amount / 100).toFixed(2).replace('.', ','),
-    o.method === 'cash' ? 'Наличные' : 'Карта', o.holder, o.recipient,
+    { cash: 'Наличные', card: 'Карта', bank: 'На счёт' }[o.method], o.method === 'bank' ? '' : o.holder, o.recipient,
     o.has_signature ? 'На экране' : o.paper_signed ? 'На бумаге' : '', o.comment,
     o.voided_at ? `${o.voided_by}: ${o.void_reason}` : '', o.created_at,
   ]);
@@ -418,10 +406,10 @@ async function exportCsv(ctx) {
 // Повтор того же запроса (плохая связь, двойное нажатие) возвращает уже созданную запись.
 async function existing(ctx, clientIds) {
   const { results } = await ctx.db
-    .prepare('SELECT id, client_id, holder_id FROM operations WHERE client_id IN (SELECT value FROM json_each(?))')
+    .prepare('SELECT id, client_id, holder_id, to_id FROM operations WHERE client_id IN (SELECT value FROM json_each(?))')
     .bind(JSON.stringify(clientIds))
     .all();
-  if (results.some((r) => r.holder_id !== ctx.user.id)) fail('Неверный запрос', 409);
+  if (results.some((r) => r.holder_id !== ctx.user.id && r.to_id !== ctx.user.id)) fail('Неверный запрос', 409);
   return results;
 }
 
@@ -523,10 +511,11 @@ async function addOperation(ctx) {
   const me = ctx.user.id;
   const comment = text(data.comment, 300);
   const at = now();
-  const money = (v) => `${(v / 100).toLocaleString('ru-RU')} ${ctx.settings.currency}`;
+  const sum = (v) => money(v, ctx.settings.currency);
   // Проверка остатка стоит в самом INSERT, поэтому два запроса сразу не уведут кассу в минус.
   const enough = `${BALANCE} - ${PENDING} >= ?`;
   let insert;
+  let payer = null;
 
   if (data.kind === 'expense') {
     const amount = amountOf(data.amount);
@@ -543,6 +532,16 @@ async function addOperation(ctx) {
       .prepare(`INSERT INTO operations (client_id, kind, method, amount, holder_id, to_id, op_date, comment, created_at)
                 SELECT ?, 'handover', 'cash', ?, ?, ?, ?, ?, ? WHERE ${enough}`)
       .bind(clientId, amount, me, to.id, ctx.today, comment, at, me, me, amount);
+  } else if (data.kind === 'collect') {
+    // Владелец забирает наличные у сотрудника, который сам в приложение не заходит.
+    if (ctx.user.role !== 'owner') fail('Доступно только владельцу', 403);
+    const amount = amountOf(data.amount);
+    payer = await ctx.db.prepare('SELECT id, name FROM users WHERE id = ?').bind(Number(data.from_id) || 0).first();
+    if (!payer || payer.id === me) fail('Выберите, у кого забираете деньги');
+    insert = ctx.db
+      .prepare(`INSERT INTO operations (client_id, kind, method, amount, holder_id, to_id, op_date, comment, created_at, confirmed_at)
+                SELECT ?, 'handover', 'cash', ?, ?, ?, ?, ?, ?, ? WHERE ${enough}`)
+      .bind(clientId, amount, payer.id, me, ctx.today, comment, at, at, payer.id, payer.id, amount);
   } else if (data.kind === 'refund') {
     const amount = amountOf(data.amount);
     const parent = await findOperation(ctx, Number(data.parent_id) || 0);
@@ -551,7 +550,7 @@ async function addOperation(ctx) {
     const left = `(SELECT p.amount - COALESCE((SELECT SUM(r.amount) FROM operations r WHERE r.parent_id = p.id AND r.kind = 'refund' AND r.voided_at IS NULL), 0)
                    FROM operations p WHERE p.id = ? AND p.voided_at IS NULL)`;
     const available = await ctx.db.prepare(`SELECT ${left} AS n`).bind(parent.id).first();
-    if (amount > available.n) fail(`По этой оплате можно вернуть не больше ${money(available.n)}`);
+    if (amount > available.n) fail(`По этой оплате можно вернуть не больше ${sum(available.n)}`);
     const cash = parent.method === 'cash';
     insert = ctx.db
       .prepare(`INSERT INTO operations (client_id, kind, method, amount, holder_id, student_id, parent_id, op_date, comment, signature, created_at)
@@ -576,8 +575,12 @@ async function addOperation(ctx) {
   const result = await insert.run();
   if (!result.meta.changes) {
     if (data.kind === 'count') fail('Пока вы считали, касса изменилась. Пересчитайте ещё раз.', 409);
-    const cash = await cashOf(ctx.db, me);
-    fail(`В вашей кассе доступно только ${money(cash.balance - cash.pending)}`, 409);
+    const cash = await cashOf(ctx.db, payer?.id ?? me);
+    fail(`${payer ? `У сотрудника ${payer.name}` : 'В вашей кассе'} доступно только ${sum(cash.balance - cash.pending)}`, 409);
+  }
+  if (payer) {
+    const { balance } = await cashOf(ctx.db, payer.id);
+    await notify(ctx, payer.id, `Вы отдали ${sum(data.amount)}. Кому: ${ctx.user.name}. По записям у вас осталось ${sum(balance)}.`);
   }
   return json({ id: result.meta.last_row_id }, 201);
 }
@@ -700,10 +703,11 @@ async function addCharge(ctx, id) {
 async function listLessons(ctx) {
   const [from, to] = range(ctx);
   const { results } = await ctx.db
-    .prepare(`SELECT l.id, l.student_id, s.name AS student, l.grp, l.lesson_date, l.amount FROM lessons l JOIN students s ON s.id = l.student_id
+    .prepare(`SELECT l.id, l.student_id, s.name AS student, l.grp, l.lesson_date, l.amount, l.created_by, l.created_at, l.teacher_id, t.name AS teacher FROM lessons l JOIN students s ON s.id = l.student_id LEFT JOIN users t ON t.id = l.teacher_id
               WHERE l.lesson_date BETWEEN ? AND ? AND l.voided_at IS NULL ORDER BY l.lesson_date DESC, l.grp, s.name_key LIMIT 5000`)
     .bind(from, to)
     .all();
+  if (ctx.user.role === 'teacher') return json({ lessons: results.map(({ amount, ...l }) => l) });
   return json({ lessons: results });
 }
 
@@ -729,10 +733,16 @@ async function addLessons(ctx) {
   if (unpriced.length) fail(`Сначала укажите цену занятия: ${unpriced.join(', ')}`);
   if (same.results.length && data.allow_duplicates !== true) fail('За этот день занятие уже отмечено', 409, { already: same.results.map((s) => s.name) });
 
+  // Кто провёл: отметивший преподаватель, выбранная замена или постоянный преподаватель группы.
+  let teacher = ctx.user.role === 'teacher' ? ctx.user.id : null;
+  if (!teacher && data.teacher_id) {
+    teacher = (await ctx.db.prepare("SELECT id FROM users WHERE id = ? AND role = 'teacher'").bind(Number(data.teacher_id) || 0).first())?.id ?? fail('Выберите преподавателя');
+  }
   const at = now();
   await saveOnce(ctx, students.results.map((s) =>
-    ctx.db.prepare('INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(`${clientId}-${s.id}`, s.id, s.grp, date, s.price, ctx.user.id, at)));
+    ctx.db.prepare(`INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, teacher_id, created_by, created_at)
+                    VALUES (?, ?, ?, ?, ?, COALESCE(?, (SELECT teacher_id FROM group_teachers WHERE grp = ?)), ?, ?)`)
+      .bind(`${clientId}-${s.id}`, s.id, s.grp, date, s.price, teacher, s.grp, ctx.user.id, at)));
   return json({ added: ids.length }, 201);
 }
 
@@ -744,14 +754,18 @@ async function changeLesson(ctx, id) {
   const amount = data.amount === null || data.amount === undefined ? null : priceOf(data.amount);
   const lesson = await ctx.db.prepare('SELECT * FROM lessons WHERE id = ?').bind(id).first();
   if (!lesson) fail('Занятие не найдено', 404);
+  if (ctx.user.role === 'teacher') {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.settings.tz }).format(new Date(lesson.created_at));
+    if (amount !== null || lesson.created_by !== ctx.user.id || day !== ctx.today) fail('Исправить это занятие может только администратор', 403);
+  }
   if (amount === lesson.amount) fail('Сумма не изменилась');
   const at = now();
   const results = await ctx.db.batch([
     ctx.db.prepare('UPDATE lessons SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ? AND voided_at IS NULL').bind(at, ctx.user.id, reason, id),
     // changes() = 1, только если предыдущая команда действительно отменила запись.
     ...(amount === null ? [] : [
-      ctx.db.prepare(`INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, note, replaces_id, created_by, created_at)
-                      SELECT ?, student_id, grp, lesson_date, ?, ?, id, ?, ? FROM lessons WHERE id = ? AND changes() = 1`)
+      ctx.db.prepare(`INSERT INTO lessons (client_id, student_id, grp, lesson_date, teacher_id, amount, note, replaces_id, created_by, created_at)
+                      SELECT ?, student_id, grp, lesson_date, teacher_id, ?, ?, id, ?, ? FROM lessons WHERE id = ? AND changes() = 1`)
         .bind(crypto.randomUUID(), amount, reason, ctx.user.id, at, id)]),
   ]);
   if (!results[0].meta.changes) fail('Это занятие уже изменили, обновите страницу', 409);
@@ -805,7 +819,7 @@ async function addUser(ctx) {
   const code = newCode();
   await ctx.db
     .prepare('INSERT INTO users (name, role, code_hash, created_at) VALUES (?, ?, ?, ?)')
-    .bind(name, data.role === 'owner' ? 'owner' : 'staff', await codeHash(code), now())
+    .bind(name, ['owner', 'teacher'].includes(data.role) ? data.role : 'staff', await codeHash(code), now())
     .run();
   return json({ code }, 201);
 }
@@ -831,7 +845,7 @@ async function editUser(ctx, id) {
     if (cash.balance || cash.pending || incoming) fail('У сотрудника в кассе ещё есть деньги или незавершённая передача. Сначала закройте её.', 409);
   }
   await ctx.db.batch([
-    ctx.db.prepare('UPDATE users SET active = ? WHERE id = ?').bind(active ? 1 : 0, id),
+    ctx.db.prepare('UPDATE users SET active = ?, telegram_id = CASE WHEN ? THEN telegram_id END WHERE id = ?').bind(active ? 1 : 0, active ? 1 : 0, id),
     ctx.db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
   ]);
   return json({ ok: true });
@@ -841,7 +855,7 @@ async function editSettings(ctx) {
   const data = await body(ctx);
   const school = text(data.school, 80) || fail('Укажите название школы');
   const currency = text(data.currency, 5) || fail('Укажите валюту');
-  const put = (k, v) => ctx.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, v);
+  const put = (k, v) => putSetting(ctx.db, k, v);
   const details = ['seller', 'tax_id', 'address', 'phone'].map((k) => put(k, text(data[k], 120)));
   await ctx.db.batch([put('school', school), put('currency', currency), ...details]);
   return json({ ok: true });

@@ -1,5 +1,8 @@
-// Вымышленная школа: четыре группы, два месяца занятий, две кассы.
+// Вымышленная школа: пять групп и пять преподавателей, два месяца занятий.
+import { GRANNY } from './outside.js';
+
 const GROUPS = {
+  'A1, вт и пт': { price: 280, days: [2, 5] },
   'A2, вт и чт': { price: 300, days: [2, 4] },
   'B1, пн и ср': { price: 350, days: [1, 3] },
   'B2, пн и пт': { price: 400, days: [1, 5] },
@@ -21,6 +24,18 @@ const STUDENTS = [
   ['Савченко Злата', 'Kids, суббота', 1],
   ['Ткаченко Никита', 'A2, вт и чт', 0],
   ['Шевчук Полина', 'B2, пн и пт', 6],
+  ['Клименко Роман', 'A1, вт и пт', -2],
+  ['Павленко Кира', 'A1, вт и пт', 2],
+  ['Яценко Тимур', 'A1, вт и пт', 0],
+];
+
+// Преподаватель, его группа и шкала: от скольких детей какой процент.
+const TEACHERS = [
+  ['Ольга Сергеевна', 'A2, вт и чт', [[1, 30], [4, 35], [6, 40]]],
+  ['Анна Игоревна', 'A1, вт и пт', [[1, 30], [4, 35]]],
+  ['Виктория Павловна', 'B1, пн и ср', [[1, 35], [4, 40]]],
+  ['Дмитрий Юрьевич', 'B2, пн и пт', [[1, 35], [4, 42], [8, 50]]],
+  ['Юлия Андреевна', 'Kids, суббота', [[1, 25], [3, 30], [6, 40]]],
 ];
 
 function scribble(n) {
@@ -41,28 +56,33 @@ export async function seed(db) {
   const shiftDay = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
   const run = (sql, args) => db.run(sql, args);
   const tokens = {};
-  const people = [['Ирина Олеговна', 'owner'], ['Марина', 'staff']];
+  const people = [['Ирина Олеговна', 'owner'], ['Мария Петровна', 'staff'], ...TEACHERS.map(([name]) => [name, 'teacher'])];
   for (const [i, [name, role]] of people.entries()) {
-    run('INSERT INTO users VALUES (?, ?, ?, ?, 1, ?)', [i + 1, name, role, `demo-${i}`, '']);
+    run('INSERT INTO users (id, name, role, code_hash, created_at, telegram_id) VALUES (?, ?, ?, ?, ?, ?)', [i + 1, name, role, `demo-${i}`, '', role === 'staff' ? GRANNY : null]);
     const token = String(i + 1).repeat(64);
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map((b) => b.toString(16).padStart(2, '0')).join('');
     run('INSERT INTO sessions VALUES (?, ?, ?)', [hash, i + 1, Date.now() + 1e10]);
-    tokens[role] = token;
+    tokens[role] ??= token;
   }
-  for (const row of [['school', 'English Yard'], ['address', 'Одесса, ул. Примерная, 12'], ['phone', '050 000 00 00']]) run('INSERT INTO settings VALUES (?, ?)', row);
+  TEACHERS.forEach(([, grp, rates], i) => {
+    run('INSERT INTO group_teachers VALUES (?, ?)', [grp, i + 3]);
+    run("INSERT INTO teacher_rates (teacher_id, month, rates, created_by, created_at) VALUES (?, '2020-01', ?, 1, '')", [i + 3, JSON.stringify(rates.map(([from, percent]) => ({ from, percent })))]);
+  });
+  for (const row of [['school', 'English Yard'], ['address', 'Одесса, ул. Примерная, 12'], ['phone', '050 000 00 00'], ['bot', 'english_yard_bot']]) run('INSERT INTO settings VALUES (?, ?)', row);
 
   const ops = [];
   const start = shiftDay(today, -56);
   STUDENTS.forEach(([name, grp, balance], i) => {
     const id = i + 1;
     const { price, days } = GROUPS[grp];
+    const teacher = TEACHERS.findIndex((t) => t[1] === grp) + 3;
     run('INSERT INTO students VALUES (?, ?, ?, ?, ?, 1, ?)', [id, name, name.toLowerCase().replace(/ё/g, 'е'), grp, `050 000 00 ${String(id).padStart(2, '0')}`, start]);
     run("INSERT INTO charges (student_id, kind, amount, created_by, created_at) VALUES (?, 'price', ?, 2, ?)", [id, price * 100, `${start}T09:00:00Z`]);
     let held = 0;
     for (let d = start; d < today; d = shiftDay(d, 1)) {
       if (!days.includes(new Date(`${d}T00:00:00Z`).getUTCDay()) || (id * 7 + Number(d.slice(8))) % 11 === 0) continue;
       held += 1;
-      run('INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, created_by, created_at) VALUES (?, ?, ?, ?, ?, 2, ?)', [`demo-${id}-${d}`, id, grp, d, price * 100, `${d}T17:00:00Z`]);
+      run('INSERT INTO lessons (client_id, student_id, grp, lesson_date, amount, teacher_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [`demo-${id}-${d}`, id, grp, d, price * 100, teacher, teacher, `${d}T17:00:00Z`]);
     }
     // Платят обычно за 4 занятия вперёд, последний платёж на остаток.
     const total = Math.max(0, held + balance) * price;

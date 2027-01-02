@@ -3,6 +3,8 @@
   "name": "school-kassa",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
+  // Каждые 10 минут забирает платежи из банка.
+  "triggers": { "crons": ["*/10 * * * *"] },
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./public",

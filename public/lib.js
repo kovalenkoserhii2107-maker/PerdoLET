@@ -76,6 +76,8 @@ export function plural(n, one, few, many) {
   const a = n % 100, b = n % 10;
   return `${n}${NB}${a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many}`;
 }
+/** Способы оплаты, как их видят люди. */
+export const METHODS = { cash: 'Наличные', card: 'Карта', bank: 'На счёт' };
 export const searchKey = (s) => s.toLocaleLowerCase('uk').replace(/ё/g, 'е').replace(/[ʼ’`]/g, "'").trim();
 
 // ---------- значки ----------

@@ -16,8 +16,9 @@ const SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'student_id', 'amount', 'signed', 'uncertain', 'note'],
+        required: ['date', 'name', 'student_id', 'amount', 'signed', 'uncertain', 'note'],
         properties: {
+          date: { ...nullable('string'), description: 'Date of this row as YYYY-MM-DD, null if the page gives no date for it' },
           name: { type: 'string', description: 'Name exactly as written' },
           student_id: { ...nullable('integer'), description: 'id from the student list, null if no confident match' },
           amount: { ...nullable('number'), description: 'Amount paid, null if unreadable' },
@@ -30,10 +31,11 @@ const SCHEMA = {
   },
 };
 
-const SYSTEM = `You transcribe photos of paper cash acts from a language school. Each act lists people, the amount each paid, and a signature. The handwriting is in Ukrainian or Russian.
+const SYSTEM = `You transcribe photos of paper cash records from a language school: single acts and pages of a handwritten payment journal. Each line has a person, the amount paid, and usually a date and a signature. The handwriting is in Ukrainian or Russian.
 
-A person checks your transcription against the photo before it enters the cash ledger, so an honest "uncertain" is far more useful than a plausible guess:
+Rows you do not mark uncertain may be entered into the cash ledger without anyone looking at them, while uncertain rows always go to a person. An honest "uncertain" is far more useful than a plausible guess:
 - Return one row per payment line, in the order on the page. Skip headers, empty lines and the total line.
+- A date written once applies to the lines below it until the next date. If the year is not written, use the most recent year in which that date is not in the future. If a date is ambiguous, give your best reading and set uncertain. Never use today's date just because there is none.
 - Copy the name as written. Set student_id only when a listed student clearly matches it; if two could match, use null and set uncertain.
 - Never infer an amount from the total or from other rows. If a digit is ambiguous (1/7, 4/9, 0/6), give your best reading and set uncertain. If it is unreadable, use null and set uncertain.
 - For crossed-out and corrected amounts use the final one, set uncertain, and say so in note. Skip lines that are crossed out entirely.
@@ -98,10 +100,12 @@ export function normalize(raw, studentIds, today) {
     const n = Math.round(Number(v) * 100);
     return v !== null && Number.isSafeInteger(n) && n > 0 && n <= 100_000_000 ? n : null;
   };
+  const day = (v) => (/^20\d{2}-\d{2}-\d{2}$/.test(v ?? '') && v <= today && !Number.isNaN(Date.parse(v)) ? v : null);
   const rows = (Array.isArray(raw?.rows) ? raw.rows : []).slice(0, 100).map((r) => {
     const amount = kop(r.amount ?? null);
     const student_id = studentIds.has(r.student_id) ? r.student_id : null;
     return {
+      date: day(r.date),
       name: String(r.name ?? '').trim().slice(0, 100),
       student_id,
       amount,
@@ -110,6 +114,5 @@ export function normalize(raw, studentIds, today) {
       note: r.note ? String(r.note).slice(0, 200) : '',
     };
   });
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(raw?.act_date ?? '') && raw.act_date <= today ? raw.act_date : null;
-  return { act_date: date, total: kop(raw?.total ?? null), rows };
+  return { act_date: day(raw?.act_date), total: kop(raw?.total ?? null), rows };
 }

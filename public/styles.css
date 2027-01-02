@@ -181,6 +181,36 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .photo-link b { display: block; font-weight: 600; }
 .photo-link .icon { width: 30px; height: 30px; }
 
+/* подсказки и «Разобрать» */
+.notice { display: grid; gap: 2px; margin: 14px 0; padding: 14px 16px; border-radius: 12px; background: var(--doubt); color: var(--ink); text-decoration: none; }
+.notice b { font-weight: 620; }
+.notice span { font-size: 15px; }
+.notice:hover b { text-decoration: underline; }
+.in-card { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.in-card p { margin: 8px 0 0; overflow-wrap: anywhere; }
+.in-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.in-sum { font-size: 24px; }
+.in-why { padding: 8px 12px; border-radius: 8px; background: var(--doubt); }
+.act-photo.tall { margin: 0 0 16px; }
+.act-photo.tall img { max-height: 46vh; object-fit: contain; }
+.from-bank { overflow-wrap: anywhere; margin-top: 14px; }
+
+.rows + .muted { margin-top: 12px; }
+.muted + .form { margin-top: 16px; }
+
+/* отчёты */
+.reports { margin-top: 24px; }
+.month-pick { display: grid; gap: 6px; max-width: 260px; margin-bottom: 18px; font-weight: 550; }
+.teacher { margin-top: 30px; }
+.teacher-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.teacher-head h2 { margin: 0 0 8px; }
+.teacher-head b { font-size: 21px; white-space: nowrap; }
+.rate { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto 40px; align-items: center; gap: 8px; margin-top: 10px; }
+.rate input { min-width: 0; text-align: center; padding-inline: 6px; }
+.rate .icon-btn { width: 40px; color: var(--soft); }
+.corner { float: right; }
+.print-only { display: none; }
+
 /* отметка занятия */
 .lead { margin: 6px 0 18px; }
 .row-sum.go { color: var(--pen); }
@@ -305,6 +335,9 @@ fieldset .rows { margin-top: 12px; }
   .nav, .no-print, #toast, #sheet { display: none !important; }
   #main { padding: 0 !important; }
   .paper { padding: 0; max-width: none; }
+  .print-only { display: block; }
+  .paper-list { max-width: none; }
+  .paper-list .row { break-inside: avoid; }
   .receipt { max-width: 76mm; margin: 0; padding: 0; mask: none; font-size: 10pt; }
   .receipt-desk { padding: 0; background: none; }
   .receipt .act-sum { font-size: 20pt; }

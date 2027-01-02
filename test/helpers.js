@@ -11,7 +11,7 @@ export const SETUP_CODE = 'test-setup-code-123456';
 const freePort = () => new Promise((ok) => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
 /** Настоящий сервер во временной базе; вместо Claude API отвечает claudeReply. */
-export async function startServer({ claudeReply, port } = {}) {
+export async function startServer({ claudeReply, port, outside } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'kassa-'));
   const env = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' };
   for (const k of Object.keys(env)) if (/_proxy$/i.test(k)) delete env[k];
@@ -19,6 +19,12 @@ export async function startServer({ claudeReply, port } = {}) {
   const claude = createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
+    // outside изображает Telegram и банк: отвечает JSON или байтами файла.
+    const other = outside?.(req, raw);
+    if (other) {
+      res.writeHead(other.status ?? 200, { 'content-type': other.bytes ? 'image/jpeg' : 'application/json' });
+      return res.end(other.bytes ?? JSON.stringify(other.body));
+    }
     requests.push(JSON.parse(raw));
     const reply = claudeReply?.(requests.length) ?? { status: 500, body: {} };
     res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' });
@@ -29,7 +35,8 @@ export async function startServer({ claudeReply, port } = {}) {
   const wait = (p) => new Promise((ok, no) => { let out = ''; p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d)); p.on('exit', (c) => (c ? no(new Error(out)) : ok(out))); });
   await wait(run(['d1', 'migrations', 'apply', 'kassa', '--local', '--persist-to', dir]));
   port ??= await freePort();
-  const vars = [`SETUP_CODE:${SETUP_CODE}`, ...(claudeReply ? ['ANTHROPIC_API_KEY:test', `ANTHROPIC_BASE_URL:http://127.0.0.1:${claude.address().port}`] : [])];
+  const vars = [`SETUP_CODE:${SETUP_CODE}`, ...(claudeReply ? ['ANTHROPIC_API_KEY:test', `ANTHROPIC_BASE_URL:http://127.0.0.1:${claude.address().port}`] : []),
+    ...(outside ? ['TELEGRAM_BOT_TOKEN:bot-token', 'PRIVAT_TOKEN:bank-token', 'PRIVAT_ACCOUNTS:UA1', `TELEGRAM_API:http://127.0.0.1:${claude.address().port}/tg`, `PRIVAT_API:http://127.0.0.1:${claude.address().port}/bank`] : [])];
   const server = run(['dev', '--local', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(await freePort()), '--persist-to', dir, ...vars.flatMap((v) => ['--var', v])]);
   let log = '';
   server.stdout.on('data', (d) => (log += d));

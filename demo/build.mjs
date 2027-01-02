@@ -15,6 +15,11 @@ const bar = `
 .demo-bar button { min-height: 40px; padding: 4px 12px; border: 0; border-radius: 8px; background: none; color: #c6d1e6; font-weight: 550; }
 .demo-bar button[aria-pressed=true] { background: #fff; color: var(--ink); }
 
+.chat { display: grid; justify-items: start; gap: 8px; margin: 12px 0 16px; padding: 14px; border-radius: 12px; background: var(--fill); }
+.bubble { max-width: 88%; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: var(--paper); white-space: pre-line; overflow-wrap: anywhere; }
+.bubble.me { justify-self: end; border-radius: 14px 14px 4px 14px; padding: 6px; background: var(--pen-wash); }
+.bubble img { display: block; max-width: 180px; border-radius: 9px; }
+
 .demo-bar #tour { margin-left: -12px; color: #fff; text-decoration: underline; text-underline-offset: 4px; }
 @media (max-width: 400px) { .demo-bar { padding-inline: 10px; font-size: 14px; } .demo-bar button { padding-inline: 8px; } .demo-bar #tour { margin-left: -8px; } }
 @media (max-width: 899px) { #main { padding-top: 18px; } .band { margin-top: -18px; padding-top: 18px; } }`;
@@ -26,7 +31,7 @@ writeFileSync(`${root}dist/demo.html`, `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Учёт оплат школы</title>
-<meta name="claude:search" content="Кликабельное демо приложения для учёта оплат в школе английского. Список учеников с долгами, отметка занятий по группам, карточка ученика с абонементом, приём наличных с подписью на экране, чеки, чтение бумажного акта по фото и касса. Данные вымышлены, изменения живут до перезагрузки страницы.">
+<meta name="claude:search" content="Кликабельное демо приложения для учёта оплат в школе английского. Ведомости через Telegram, платежи из ПриватБанка, должники на конец месяца, зарплата преподавателей. Список учеников с долгами, отметка занятий по группам, карточка ученика с абонементом, приём наличных с подписью на экране, чеки, чтение бумажного акта по фото и касса. Данные вымышлены, изменения живут до перезагрузки страницы.">
 <style>${css}${bar}</style>
 </head>
 <body>
